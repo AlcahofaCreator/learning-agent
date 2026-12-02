@@ -15,6 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from .calculo import probabilidad, simbolico
 from .calculo.errores import ErrorCalculo
 from .calculo.limite import ejecutar_con_limite
+from .calculo.orquestado import integrar_con_limite
 from .pizarron import figuras
 from .pizarron.hub import PizarronHub
 from .pizarron.modelos import ElementoFormula, ElementoGrafica, ElementoPasos, Plan, Seccion
@@ -40,6 +41,13 @@ def _legible(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]
             return await fn(*args, **kwargs)
         except (ErrorCalculo, ValueError) as e:
             raise ToolError(str(e)) from e
+        except ToolError:
+            raise
+        except Exception as e:
+            raise ToolError(
+                f"Ocurrió un error inesperado ({type(e).__name__}). "
+                "Intenta de nuevo con una expresión más sencilla; si se repite, avísale al estudiante."
+            ) from e
 
     return envoltura
 
@@ -190,7 +198,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         Ejemplo doble: limites=[{"var":"y","a":"0","b":"x"}, {"var":"x","a":"0","b":"1"}].
         Si no hay forma cerrada y los límites son numéricos, devuelve una aproximación (metodo="numerico").
         """
-        return await ejecutar_con_limite(simbolico.integrar, expr, limites)
+        return await integrar_con_limite(expr, limites)
 
     @mcp.tool()
     @_legible

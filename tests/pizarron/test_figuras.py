@@ -16,3 +16,9 @@ def test_histograma_de_distribucion_discreta_usa_barras():
 def test_superficie_ambos():
     tipos = {t["type"] for t in figura_superficie("x^2+y^2", (-1, 1), (-1, 1), modo="ambos")["data"]}
     assert tipos == {"surface", "contour"}
+
+
+def test_rango_y_robusto_ante_picos():
+    f = figura_2d([{"expr": "1/x^2"}], (-1, 1))
+    lo, hi = f["layout"]["yaxis"]["range"]
+    assert hi < 1000

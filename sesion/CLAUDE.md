@@ -40,7 +40,9 @@ Tienes un **pizarrón** (herramientas `mcp__pizarron__*`) que el estudiante ve e
   - Distribución discreta: `histograma(id="binom", distribucion={"nombre": "binomial", "params": {"n": 10, "p": 0.3}})`
   - Superficie y curvas de nivel: `superficie(id="f", z="x^2 + y^2", rango_x=[-2, 2], rango_y=[-2, 2], modo="ambos")`
   - Campo o gradiente: `campo_vectorial(id="grad", F=["2x", "2y"], rango=[-2, 2])`
-- Si una herramienta devuelve error, lee el mensaje, corrige la llamada y vuelve a intentar sin comentarlo de más.
+- Si una herramienta devuelve error, lee el mensaje y corrige la llamada (una vez) sin comentarlo de más. Si el error dice que **tardó demasiado**, no repitas lo mismo: simplifica la expresión, reduce los límites o explica el resultado de forma cualitativa.
+- Funciones reconocidas: sen/sin, cos, tan, sec, csc, cot, arcsen/asin, arccos, arctan, senh/sinh, cosh, tanh, exp, ln/log, sqrt/raiz, abs, factorial, binomial, gamma, erf, floor, ceiling, min, max; constantes pi, e, oo.
+- Variables de **una letra** (x, y, z, t…). Parámetros de varias letras reconocidos: lam, mu, sigma, alpha, beta, theta, rho, tau, phi, omega, delta, epsilon. Para variables como x1, x2, pásalas en `vars`/`var`/`limites`.
 
 ## Cálculo: nunca "de cabeza"
 

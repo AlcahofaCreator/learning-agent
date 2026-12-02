@@ -53,3 +53,18 @@ def test_puntos_criticos_clasificados():
     ("1/3", "0.333333", True), ("2x", "x*2", True), ("x^2", "2x", False)])
 def test_comprobar_respuesta(resp, esp, ok):
     assert comprobar_respuesta(resp, esp, tolerancia=1e-5)["correcta"] is ok
+
+
+# --- casos que antes fallaban ---
+
+def test_derivar_respecto_a_parametro_lam():
+    r = derivar("lam*e^(-lam x)", "lam")
+    assert r["resultado"] != "0" and "lam" in r["resultado"]
+
+
+def test_identidad_trigonometrica_con_sec():
+    assert comprobar_respuesta("sec(x)^2", "1+tan(x)^2")["correcta"] is True
+
+
+def test_gradiente_con_variables_indexadas():
+    assert gradiente("x1^2 + x2^2", ["x1", "x2"])["resultado"] == "[2*x1, 2*x2]"

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .calculo.limite import precalentar
 from .config import CARPETA_WEB
 from .mcp_server import crear_mcp
 from .pizarron.hub import PizarronHub
@@ -21,8 +23,11 @@ def crear_app(hub: PizarronHub | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def ciclo_de_vida(_: FastAPI):
+        # arranca el proceso de cálculo en segundo plano para que la primera llamada sea rápida
+        calentando = asyncio.create_task(precalentar())
         async with mcp_app.router.lifespan_context(mcp_app):
             yield
+        calentando.cancel()
 
     app = FastAPI(title="Pizarrón del tutor", lifespan=ciclo_de_vida)
     app.state.hub = hub

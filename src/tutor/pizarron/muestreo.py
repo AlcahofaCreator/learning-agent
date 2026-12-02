@@ -66,11 +66,38 @@ def _limpiar(v: np.ndarray, limite: float | None = None) -> list:
     return out
 
 
+def _cortar_polos(y: np.ndarray) -> np.ndarray:
+    """Pone NaN en saltos enormes con cambio de signo (asíntotas), para no dibujar líneas falsas."""
+    y = y.copy()
+    dy = np.abs(np.diff(y))
+    finitos = dy[np.isfinite(dy)]
+    if finitos.size == 0:
+        return y
+    referencia = max(float(np.median(finitos)), 1e-12)
+    for i in np.nonzero(np.isfinite(dy) & (dy > 20 * referencia) & (y[:-1] * y[1:] < 0))[0]:
+        j = i if abs(y[i]) > abs(y[i + 1]) else i + 1
+        y[j] = np.nan
+    return y
+
+
+def rango_y_robusto(ys: list) -> list[float] | None:
+    """Rango vertical que ignora picos extremos (percentiles 5–95); None si no hace falta."""
+    vals = np.asarray([v for v in ys if v is not None], dtype=float)
+    if vals.size < 2:
+        return None
+    lo, hi = np.percentile(vals, [5, 95])
+    total = float(vals.max() - vals.min())
+    if hi <= lo or total <= 4 * (hi - lo):
+        return None
+    margen = 0.15 * (hi - lo)
+    return [float(lo - margen), float(hi + margen)]
+
+
 def muestrear_2d(expr: str, dominio: tuple[float, float], n: int = 400) -> dict:
     a, b = validar_rango(dominio)
     fn = _funcion(expr, ["x"])
     x = np.linspace(a, b, _n(n))
-    y = _evaluar(fn, x)
+    y = _cortar_polos(_evaluar(fn, x))
     return {"x": [float(v) for v in x], "y": _limpiar(y, _LIMITE_Y)}
 
 

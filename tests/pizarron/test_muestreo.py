@@ -31,3 +31,15 @@ def test_campo():
 def test_entradas_invalidas(expr, dom):
     with pytest.raises(ErrorCalculo):
         muestrear_2d(expr, dom)
+
+
+# --- casos que antes fallaban ---
+
+def _sin_lineas_falsas(r):
+    pares = [(a, b) for a, b in zip(r["y"], r["y"][1:]) if a is not None and b is not None]
+    return all(not (a * b < 0 and max(abs(a), abs(b)) > 5) for a, b in pares)
+
+
+@pytest.mark.parametrize("expr,dom", [("1/x", (-2, 2)), ("tan(x)", (-3.14159, 3.14159)), ("1/(x-1)", (-1, 3))])
+def test_polos_no_dibujan_lineas_verticales(expr, dom):
+    assert _sin_lineas_falsas(muestrear_2d(expr, dom))

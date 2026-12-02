@@ -6,6 +6,7 @@ serializables, para poder correr dentro de `ejecutar_con_limite`.
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 from typing import Any
@@ -48,18 +49,20 @@ def derivar(expr: str, var: str, orden: int = 1) -> dict:
     if not isinstance(orden, int) or orden < 1:
         raise ErrorCalculo("El orden de la derivada debe ser un entero mayor o igual a 1.")
     (v,) = simbolos([var])
-    return _resultado(sp.diff(parsear(expr), v, orden))
+    return _resultado(sp.diff(parsear(expr, [var]), v, orden))
 
 
 def gradiente(expr: str, vars: list[str]) -> dict:
     """Vector gradiente en el orden de `vars`."""
-    f = parsear(expr)
-    return _resultado(sp.Matrix([sp.diff(f, v) for v in simbolos(vars)]))
+    xs = simbolos(vars)
+    f = parsear(expr, vars)
+    return _resultado(sp.Matrix([sp.diff(f, v) for v in xs]))
 
 
 def hessiana(expr: str, vars: list[str]) -> dict:
     """Matriz hessiana en el orden de `vars`."""
-    return _resultado(sp.hessian(parsear(expr), simbolos(vars)))
+    xs = simbolos(vars)
+    return _resultado(sp.hessian(parsear(expr, vars), xs))
 
 
 def _integrar_con_espera(f: sp.Expr, args: list) -> sp.Expr | None:
@@ -80,20 +83,24 @@ def _integrar_con_espera(f: sp.Expr, args: list) -> sp.Expr | None:
     return caja.get("r")
 
 
-def integrar(expr: str, limites: list[dict]) -> dict:
-    """Integral simple o múltiple. `limites` va del más interno al más externo.
+_SIN_FORMA_CERRADA = (
+    "No encontré una forma cerrada para esta integral. "
+    "Si le pones límites numéricos, la puedo calcular de forma aproximada."
+)
 
-    Cada límite es {"var": str, "a": str | None, "b": str | None}; sin a/b es indefinida.
-    Si SymPy no encuentra forma cerrada a tiempo y los límites son finitos, se calcula numéricamente.
-    """
+
+def _preparar_integral(expr: str, limites: list[dict]) -> tuple[sp.Expr, list, bool]:
     if not limites:
         raise ErrorCalculo("Indica al menos una variable de integración.")
-    f = parsear(expr)
-    args: list = []
-    definida = True
+    nombres = []
     for lim in limites:
         if not isinstance(lim, dict) or "var" not in lim:
             raise ErrorCalculo('Cada límite debe ser {"var": "x", "a": "0", "b": "1"}.')
+        nombres.append(lim["var"])
+    f = parsear(expr, nombres)
+    args: list = []
+    definida = True
+    for lim in limites:
         (v,) = simbolos([lim["var"]])
         a, b = lim.get("a"), lim.get("b")
         if (a is None) != (b is None):
@@ -102,25 +109,55 @@ def integrar(expr: str, limites: list[dict]) -> dict:
             definida = False
             args.append(v)
         else:
-            args.append((v, parsear(str(a)), parsear(str(b))))
+            args.append((v, parsear(str(a), nombres), parsear(str(b), nombres)))
+    return f, args, definida
 
+
+def _resultado_integral(r: sp.Expr) -> dict:
+    if r.has(sp.oo, -sp.oo, sp.zoo) or r is sp.nan:
+        raise ErrorCalculo("La integral diverge (no tiene un valor finito).")
+    return {**_resultado(r), "metodo": "simbolico"}
+
+
+def integrar_simbolico(expr: str, limites: list[dict]) -> dict | None:
+    """Intenta la forma cerrada con SymPy; None si no la encuentra. Pensada para correr con límite de tiempo."""
+    f, args, _ = _preparar_integral(expr, limites)
+    r = sp.integrate(f, *args)
+    if r.has(sp.Integral):
+        return None
+    return _resultado_integral(r)
+
+
+def integrar_numerico(expr: str, limites: list[dict]) -> dict:
+    """Aproximación numérica de una integral definida (límites finitos)."""
+    f, args, definida = _preparar_integral(expr, limites)
+    if not definida:
+        raise ErrorCalculo(_SIN_FORMA_CERRADA)
+    try:
+        num = sp.Integral(f, *args).evalf()
+    except Exception as e:
+        raise ErrorCalculo("No pude calcular la integral ni simbólica ni numéricamente.") from e
+    valor = _valor(num)
+    if valor is None or not math.isfinite(valor):
+        raise ErrorCalculo("No pude obtener un valor numérico finito para esta integral (¿diverge?).")
+    return {"resultado": str(sp.Float(valor, 12)), "latex": sp.latex(sp.Float(valor, 12)),
+            "valor": valor, "metodo": "numerico"}
+
+
+def integrar(expr: str, limites: list[dict]) -> dict:
+    """Integral simple o múltiple. `limites` va del más interno al más externo.
+
+    Cada límite es {"var": str, "a": str | None, "b": str | None}; sin a/b es indefinida.
+    Si SymPy no encuentra forma cerrada a tiempo y los límites son finitos, se calcula numéricamente.
+    Versión síncrona para uso directo; el servidor usa `orquestado.integrar_con_limite`.
+    """
+    f, args, definida = _preparar_integral(expr, limites)
     r = _integrar_con_espera(f, args)
     if r is not None and not r.has(sp.Integral):
-        return {**_resultado(r), "metodo": "simbolico"}
-
+        return _resultado_integral(r)
     if definida:
-        try:
-            num = sp.Integral(f, *args).evalf()
-        except Exception as e:
-            raise ErrorCalculo("No pude calcular la integral ni simbólica ni numéricamente.") from e
-        valor = _valor(num)
-        if valor is not None:
-            return {"resultado": str(sp.Float(valor, 12)), "latex": sp.latex(sp.Float(valor, 12)),
-                    "valor": valor, "metodo": "numerico"}
-    raise ErrorCalculo(
-        "No encontré una forma cerrada para esta integral. "
-        "Si le pones límites numéricos, la puedo calcular de forma aproximada."
-    )
+        return integrar_numerico(expr, limites)
+    raise ErrorCalculo(_SIN_FORMA_CERRADA)
 
 
 def _clasificar(autovalores: list) -> str:
@@ -137,8 +174,8 @@ def _clasificar(autovalores: list) -> str:
 
 def puntos_criticos(expr: str, vars: list[str]) -> list[dict]:
     """Puntos críticos reales y su clasificación con la hessiana."""
-    f = parsear(expr)
     xs = simbolos(vars)
+    f = parsear(expr, vars)
     grad = [sp.diff(f, v) for v in xs]
     try:
         soluciones = sp.solve(grad, xs, dict=True)
@@ -159,7 +196,7 @@ def puntos_criticos(expr: str, vars: list[str]) -> list[dict]:
         puntos.append({"punto": punto, "valor": str(sp.simplify(valor)), "tipo": tipo})
 
     def clave(p: dict) -> tuple:
-        return tuple(_valor(parsear(s)) or 0.0 if s != "cualquier valor" else 0.0 for s in p["punto"].values())
+        return tuple((_valor(sp.sympify(s)) or 0.0) if s != "cualquier valor" else 0.0 for s in p["punto"].values())
 
     return sorted(puntos, key=clave)
 

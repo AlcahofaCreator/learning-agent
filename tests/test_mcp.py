@@ -59,3 +59,14 @@ def test_endpoint_mcp_sin_redireccion():
                                     "clientInfo": {"name": "test", "version": "0"}}},
                    follow_redirects=False)
         assert r.status_code == 200
+
+
+async def test_error_inesperado_tambien_es_legible(monkeypatch):
+    import tutor.mcp_server as ms
+
+    async def falla(*a, **k):
+        raise RuntimeError("se rompió el proceso")
+
+    monkeypatch.setattr(ms, "ejecutar_con_limite", falla)
+    es_error, texto = await _llamar(ms.crear_mcp(PizarronHub()), "calcular", {"expr": "1+1"})
+    assert es_error and "inesperado" in texto

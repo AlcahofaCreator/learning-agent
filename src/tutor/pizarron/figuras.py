@@ -9,7 +9,7 @@ import numpy as np
 
 from ..calculo.errores import ErrorCalculo
 from ..calculo.probabilidad import construir, soporte_discreto
-from .muestreo import muestrear_2d, muestrear_campo, muestrear_superficie, validar_rango
+from .muestreo import muestrear_2d, muestrear_campo, muestrear_superficie, rango_y_robusto, validar_rango
 
 COLORES = ["#1f6feb", "#d1495b", "#2a9d8f", "#e9a03b", "#7b5ea7"]
 
@@ -63,7 +63,12 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
         data.append({"type": "scatter", "mode": "markers+text", "x": xs, "y": ys,
                      "text": [p.get("etiqueta", "") for p in puntos], "textposition": "top center",
                      "marker": {"size": 10, "color": "#222"}, "name": "puntos"})
-    return {"data": data, "layout": _layout(showlegend=len(funciones) > 1)}
+    layout = _layout(showlegend=len(funciones) > 1)
+    todas_y = [v for traza in data[: len(funciones)] for v in traza["y"]]
+    rango = rango_y_robusto(todas_y)
+    if rango:
+        layout["yaxis"] = {**layout["yaxis"], "range": rango}
+    return {"data": data, "layout": layout}
 
 
 def figura_histograma(datos: list[float] | None = None, distribucion: dict | None = None) -> dict:
