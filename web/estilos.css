@@ -1,0 +1,122 @@
+:root {
+  --papel: #fbf8f1;
+  --cuadricula: rgba(60, 90, 140, 0.07);
+  --tinta: #1d2330;
+  --tinta-suave: #5d6577;
+  --acento: #1f6feb;
+  --resalte: #f4c430;
+  --tarjeta: #ffffff;
+  --borde: #e6e0d2;
+  --sombra: 0 1px 2px rgba(29, 35, 48, 0.06), 0 6px 18px rgba(29, 35, 48, 0.06);
+  --mano: "Caveat", "Segoe Print", cursive;
+  --texto: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background-color: var(--papel);
+  background-image:
+    linear-gradient(var(--cuadricula) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cuadricula) 1px, transparent 1px);
+  background-size: 28px 28px;
+  color: var(--tinta);
+  font-family: var(--texto);
+  font-size: 18px;
+}
+
+.barra {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0.6rem 1.5rem;
+  background: rgba(251, 248, 241, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--borde);
+}
+.marca { font-family: var(--mano); font-size: 1.6rem; font-weight: 700; color: var(--acento); }
+.estado { font-size: 0.85rem; color: var(--tinta-suave); display: inline-flex; align-items: center; gap: 0.45rem; }
+.estado::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #c0392b; }
+.estado.conectado::before { background: #2a9d8f; }
+
+.hoja {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 2rem;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+/* ---- plan ---- */
+.plan {
+  position: sticky; top: 4.5rem; align-self: start;
+  background: var(--tarjeta);
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  padding: 1.1rem 1.2rem 1.3rem;
+  box-shadow: var(--sombra);
+}
+.plan-titulo { font-family: var(--mano); font-size: 1.9rem; line-height: 1.1; margin: 0 0 0.8rem; }
+.plan-secciones { list-style: none; margin: 0; padding: 0; counter-reset: sec; }
+.plan-secciones li {
+  counter-increment: sec;
+  position: relative;
+  padding: 0.55rem 0.6rem 0.55rem 2.4rem;
+  border-radius: 10px;
+  margin-bottom: 0.25rem;
+  transition: background 0.3s, color 0.3s;
+}
+.plan-secciones li::before {
+  content: counter(sec);
+  position: absolute; left: 0.6rem; top: 0.55rem;
+  width: 1.35rem; height: 1.35rem; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 0.8rem; font-weight: 600;
+  border: 2px solid currentColor;
+}
+.plan-secciones .sec-titulo { font-weight: 600; display: block; }
+.plan-secciones .sec-objetivo { font-size: 0.85rem; color: var(--tinta-suave); }
+.plan-secciones li.pasada { color: #9aa1ae; }
+.plan-secciones li.pasada .sec-objetivo { color: #b3b8c2; }
+.plan-secciones li.actual { background: #eaf2ff; color: var(--acento); }
+.plan-secciones li.actual .sec-objetivo { color: #3d5a8a; }
+.plan-vacio { color: var(--tinta-suave); font-size: 0.95rem; margin: 0; }
+
+/* ---- elementos ---- */
+.elementos { display: flex; flex-direction: column; gap: 1.4rem; padding-bottom: 40vh; min-width: 0; }
+.tarjeta {
+  background: var(--tarjeta);
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  padding: 1.1rem 1.4rem 1.3rem;
+  box-shadow: var(--sombra);
+  animation: entrar 0.35s ease-out;
+  scroll-margin-top: 5rem;
+}
+.tarjeta h3 { font-family: var(--mano); font-size: 1.7rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--tinta); }
+.tarjeta.resaltada { animation: resaltar 1.8s ease-out; }
+.formula .katex-display { font-size: 1.45em; margin: 0.6rem 0; overflow-x: auto; overflow-y: hidden; }
+.pasos ol { margin: 0; padding-left: 1.6rem; }
+.pasos li { margin: 0.35rem 0; font-size: 1.15em; }
+.pasos li.aparece { animation: entrar 0.45s ease-out both; }
+.grafica .lienzo { width: 100%; height: 380px; }
+.grafica .lienzo.alto { height: 480px; }
+.error-latex { color: #c0392b; font-family: monospace; }
+
+@keyframes entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes resaltar {
+  0% { box-shadow: 0 0 0 0 rgba(244, 196, 48, 0.0); border-color: var(--borde); }
+  15% { box-shadow: 0 0 0 6px rgba(244, 196, 48, 0.55); border-color: var(--resalte); }
+  100% { box-shadow: var(--sombra); border-color: var(--borde); }
+}
+
+@media (max-width: 900px) {
+  .hoja { grid-template-columns: 1fr; }
+  .plan { position: static; }
+}
+
+/* los pasos se leen de izquierda a derecha, junto a su número */
+.pasos .katex-display { margin: 0.2rem 0; text-align: left; }
+.pasos .katex-display > .katex { text-align: left; }

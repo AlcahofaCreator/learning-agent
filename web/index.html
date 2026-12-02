@@ -1,12 +1,30 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><title>Pizarrón</title></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pizarrón · learning-agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<link rel="stylesheet" href="/static/estilos.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script type="module" src="/static/js/main.js"></script>
+</head>
 <body>
-<pre id="log">Conectando…</pre>
-<script>
-  const log = document.getElementById("log");
-  const ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onmessage = (e) => { log.textContent += "\n" + e.data.slice(0, 300); };
-</script>
+  <header class="barra">
+    <span class="marca">learning-agent</span>
+    <span id="estado" class="estado desconectado">Conectando…</span>
+  </header>
+  <div class="hoja">
+    <aside class="plan" aria-label="Plan de la clase">
+      <h2 id="plan-titulo" class="plan-titulo">Sin clase todavía</h2>
+      <ol id="plan-secciones" class="plan-secciones"></ol>
+      <p id="plan-vacio" class="plan-vacio">Pídele al tutor un tema y aquí aparecerá el borrador de la clase.</p>
+    </aside>
+    <main id="elementos" class="elementos" aria-live="polite"></main>
+  </div>
 </body>
 </html>
