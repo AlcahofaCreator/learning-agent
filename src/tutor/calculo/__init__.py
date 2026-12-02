@@ -3,5 +3,17 @@
 from .errores import CalculoTiempoAgotado, ErrorCalculo
 from .expresiones import parsear, simbolos
 from .limite import ejecutar_con_limite
+from .simbolico import (
+    calcular,
+    comprobar_respuesta,
+    derivar,
+    gradiente,
+    hessiana,
+    integrar,
+    puntos_criticos,
+)
 
-__all__ = ["CalculoTiempoAgotado", "ErrorCalculo", "ejecutar_con_limite", "parsear", "simbolos"]
+__all__ = [
+    "CalculoTiempoAgotado", "ErrorCalculo", "calcular", "comprobar_respuesta", "derivar",
+    "ejecutar_con_limite", "gradiente", "hessiana", "integrar", "parsear", "puntos_criticos", "simbolos",
+]

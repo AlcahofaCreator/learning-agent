@@ -1,0 +1,189 @@
+"""Cálculo simbólico con SymPy.
+
+Todas las funciones son síncronas, de nivel de módulo y devuelven datos
+serializables, para poder correr dentro de `ejecutar_con_limite`.
+"""
+
+from __future__ import annotations
+
+import random
+import threading
+from typing import Any
+
+import sympy as sp
+
+from .errores import ErrorCalculo
+from .expresiones import parsear, simbolos
+
+_ESPERA_SIMBOLICA_S = 3.0
+
+
+def _valor(expr: Any) -> float | None:
+    try:
+        if getattr(expr, "free_symbols", None):
+            return None
+        v = complex(sp.N(expr))
+    except (TypeError, ValueError):
+        return None
+    if abs(v.imag) > 1e-12:
+        return None
+    return float(v.real)
+
+
+def _resultado(expr: Any) -> dict:
+    if isinstance(expr, sp.MatrixBase):
+        filas = expr.tolist()
+        lista = [f[0] for f in filas] if expr.shape[1] == 1 else filas
+        return {"resultado": str(lista), "latex": sp.latex(expr), "valor": None}
+    return {"resultado": str(expr), "latex": sp.latex(expr), "valor": _valor(expr)}
+
+
+def calcular(expr: str) -> dict:
+    """Simplifica la expresión y, si es numérica, da su valor."""
+    return _resultado(sp.simplify(parsear(expr)))
+
+
+def derivar(expr: str, var: str, orden: int = 1) -> dict:
+    """Derivada (parcial) de orden `orden` respecto a `var`."""
+    if not isinstance(orden, int) or orden < 1:
+        raise ErrorCalculo("El orden de la derivada debe ser un entero mayor o igual a 1.")
+    (v,) = simbolos([var])
+    return _resultado(sp.diff(parsear(expr), v, orden))
+
+
+def gradiente(expr: str, vars: list[str]) -> dict:
+    """Vector gradiente en el orden de `vars`."""
+    f = parsear(expr)
+    return _resultado(sp.Matrix([sp.diff(f, v) for v in simbolos(vars)]))
+
+
+def hessiana(expr: str, vars: list[str]) -> dict:
+    """Matriz hessiana en el orden de `vars`."""
+    return _resultado(sp.hessian(parsear(expr), simbolos(vars)))
+
+
+def _integrar_con_espera(f: sp.Expr, args: list) -> sp.Expr | None:
+    """Intenta `sp.integrate` en un hilo daemon; None si no termina a tiempo."""
+    caja: dict[str, Any] = {}
+
+    def trabajo() -> None:
+        try:
+            caja["r"] = sp.integrate(f, *args)
+        except Exception as e:  # pragma: no cover - depende de SymPy
+            caja["e"] = e
+
+    hilo = threading.Thread(target=trabajo, daemon=True)
+    hilo.start()
+    hilo.join(_ESPERA_SIMBOLICA_S)
+    if hilo.is_alive() or "e" in caja:
+        return None
+    return caja.get("r")
+
+
+def integrar(expr: str, limites: list[dict]) -> dict:
+    """Integral simple o múltiple. `limites` va del más interno al más externo.
+
+    Cada límite es {"var": str, "a": str | None, "b": str | None}; sin a/b es indefinida.
+    Si SymPy no encuentra forma cerrada a tiempo y los límites son finitos, se calcula numéricamente.
+    """
+    if not limites:
+        raise ErrorCalculo("Indica al menos una variable de integración.")
+    f = parsear(expr)
+    args: list = []
+    definida = True
+    for lim in limites:
+        if not isinstance(lim, dict) or "var" not in lim:
+            raise ErrorCalculo('Cada límite debe ser {"var": "x", "a": "0", "b": "1"}.')
+        (v,) = simbolos([lim["var"]])
+        a, b = lim.get("a"), lim.get("b")
+        if (a is None) != (b is None):
+            raise ErrorCalculo(f"Para «{lim['var']}» indica ambos límites o ninguno.")
+        if a is None:
+            definida = False
+            args.append(v)
+        else:
+            args.append((v, parsear(str(a)), parsear(str(b))))
+
+    r = _integrar_con_espera(f, args)
+    if r is not None and not r.has(sp.Integral):
+        return {**_resultado(r), "metodo": "simbolico"}
+
+    if definida:
+        try:
+            num = sp.Integral(f, *args).evalf()
+        except Exception as e:
+            raise ErrorCalculo("No pude calcular la integral ni simbólica ni numéricamente.") from e
+        valor = _valor(num)
+        if valor is not None:
+            return {"resultado": str(sp.Float(valor, 12)), "latex": sp.latex(sp.Float(valor, 12)),
+                    "valor": valor, "metodo": "numerico"}
+    raise ErrorCalculo(
+        "No encontré una forma cerrada para esta integral. "
+        "Si le pones límites numéricos, la puedo calcular de forma aproximada."
+    )
+
+
+def _clasificar(autovalores: list) -> str:
+    vals = [complex(sp.N(a)) for a in autovalores]
+    reales = [v.real for v in vals]
+    if any(abs(v) < 1e-12 for v in reales):
+        return "no concluyente"
+    if all(v > 0 for v in reales):
+        return "mínimo local"
+    if all(v < 0 for v in reales):
+        return "máximo local"
+    return "punto silla"
+
+
+def puntos_criticos(expr: str, vars: list[str]) -> list[dict]:
+    """Puntos críticos reales y su clasificación con la hessiana."""
+    f = parsear(expr)
+    xs = simbolos(vars)
+    grad = [sp.diff(f, v) for v in xs]
+    try:
+        soluciones = sp.solve(grad, xs, dict=True)
+    except NotImplementedError as e:
+        raise ErrorCalculo("No pude resolver el sistema ∇f = 0 de forma exacta.") from e
+    H = sp.hessian(f, xs)
+    puntos = []
+    for sol in soluciones:
+        if not all(val.is_real for val in sol.values()):
+            continue
+        punto = {str(v): (str(sol[v]) if v in sol else "cualquier valor") for v in xs}
+        if len(sol) < len(xs):
+            tipo = "no concluyente"
+            valor = f.subs(sol)
+        else:
+            tipo = _clasificar(list(H.subs(sol).eigenvals(multiple=True)))
+            valor = f.subs(sol)
+        puntos.append({"punto": punto, "valor": str(sp.simplify(valor)), "tipo": tipo})
+
+    def clave(p: dict) -> tuple:
+        return tuple(_valor(parsear(s)) or 0.0 if s != "cualquier valor" else 0.0 for s in p["punto"].values())
+
+    return sorted(puntos, key=clave)
+
+
+def comprobar_respuesta(respuesta: str, esperada: str, tolerancia: float = 1e-6) -> dict:
+    """Compara la respuesta del estudiante con la esperada (simbólica o numéricamente)."""
+    r, e = parsear(respuesta), parsear(esperada)
+    if sp.simplify(r - e) == 0:
+        return {"correcta": True, "detalle": "Es equivalente a la respuesta esperada."}
+    libres = sorted(r.free_symbols | e.free_symbols, key=str)
+    if not libres:
+        vr, ve = _valor(r), _valor(e)
+        if vr is not None and ve is not None:
+            dif = abs(vr - ve)
+            if dif <= tolerancia:
+                return {"correcta": True, "detalle": f"Coincide numéricamente (diferencia {dif:.2g})."}
+            return {"correcta": False, "detalle": f"Da {vr:.6g} y se esperaba {ve:.6g}."}
+        return {"correcta": False, "detalle": "No son equivalentes."}
+    rnd = random.Random(0)
+    for _ in range(5):
+        sub = {s: sp.Float(rnd.uniform(0.3, 2.7)) for s in libres}
+        vr, ve = _valor(r.subs(sub)), _valor(e.subs(sub))
+        if vr is None or ve is None or abs(vr - ve) > tolerancia * max(1.0, abs(ve)):
+            return {"correcta": False,
+                    "detalle": f"No son equivalentes: por ejemplo en {', '.join(f'{k}={float(v):.3g}' for k, v in sub.items())} "
+                               f"tu respuesta da {vr if vr is None else f'{vr:.6g}'} y la esperada {ve if ve is None else f'{ve:.6g}'}."}
+    return {"correcta": True, "detalle": "Coincide numéricamente en varios puntos."}
