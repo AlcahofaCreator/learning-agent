@@ -20,3 +20,7 @@ node_modules/
 
 # Configuración local de Claude Code
 .claude/settings.local.json
+
+# Salidas de spikes
+scripts/spikes/*.jsonl
+scripts/spikes/audio/
