@@ -1,0 +1,36 @@
+[project]
+name = "tutor"
+version = "0.1.0"
+description = "Tutor por voz con pizarrón para Probabilidad y Estadística y Cálculo de varias variables"
+authors = [
+    { name = "AlcahofaCreator" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.0",
+    "mcp>=2.3.0",
+    "numpy>=2.5.5",
+    "pydantic>=2.14.4",
+    "scipy>=1.18.1",
+    "sympy>=1.14.0",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[project.scripts]
+tutor = "tutor.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
