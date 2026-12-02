@@ -1,0 +1,14 @@
+{
+  "model": "sonnet",
+  "enableAllProjectMcpServers": true,
+  "permissions": {
+    "additionalDirectories": ["../datos"],
+    "allow": [
+      "mcp__pizarron",
+      "Read(../datos/**)",
+      "Write(../datos/**)",
+      "Edit(../datos/**)"
+    ],
+    "deny": ["Bash", "PowerShell"]
+  }
+}
