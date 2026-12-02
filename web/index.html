@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Pizarrón</title></head>
+<body>
+<pre id="log">Conectando…</pre>
+<script>
+  const log = document.getElementById("log");
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (e) => { log.textContent += "\n" + e.data.slice(0, 300); };
+</script>
+</body>
+</html>
