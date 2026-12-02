@@ -52,7 +52,7 @@ def _validar_params(nombre: str, params: dict) -> None:
         raise ErrorCalculo(f"Parámetros fuera de rango para la distribución {nombre}: {params}.")
 
 
-def _construir(nombre: str, params: dict | None):
+def construir(nombre: str, params: dict | None):
     if nombre not in DISTRIBUCIONES:
         validas = ", ".join(DISTRIBUCIONES)
         raise ErrorCalculo(f"No conozco la distribución «{nombre}». Las válidas son: {validas}.")
@@ -91,7 +91,7 @@ def distribucion(nombre: str, params: dict, operacion: str, x: float | None = No
     operacion: densidad (pmf/pdf en x), acumulada P(X≤x), cola P(X>x),
     intervalo P(a≤X≤b), cuantil (q), resumen (media, varianza, desviación).
     """
-    d, discreta = _construir(nombre, params)
+    d, discreta = construir(nombre, params)
     if operacion == "densidad":
         xv = _requiere(x, "x", operacion)
         return {"valor": float(d.pmf(xv) if discreta else d.pdf(xv))}
@@ -118,7 +118,7 @@ def distribucion(nombre: str, params: dict, operacion: str, x: float | None = No
 
 def soporte_discreto(nombre: str, params: dict) -> list[int]:
     """Valores del soporte hasta acumular ≥ 0.9999 (sin pasar del máximo del soporte)."""
-    d, discreta = _construir(nombre, params)
+    d, discreta = construir(nombre, params)
     if not discreta:
         raise ErrorCalculo(f"La distribución {nombre} es continua; no tiene soporte discreto.")
     inicio, fin = d.support()

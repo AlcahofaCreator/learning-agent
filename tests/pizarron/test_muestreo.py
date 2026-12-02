@@ -1,0 +1,33 @@
+import math
+
+import pytest
+
+from tutor.calculo.errores import ErrorCalculo
+from tutor.pizarron.muestreo import muestrear_2d, muestrear_campo, muestrear_superficie
+
+
+def test_singularidad_deja_huecos_no_infinitos():
+    r = muestrear_2d("1/x", (-1, 1))
+    assert len(r["x"]) == 400
+    assert all(v is None or math.isfinite(v) for v in r["y"])
+
+
+def test_fuera_de_dominio_es_none():
+    r = muestrear_2d("log(x)", (-1, 1))
+    assert all(v is None for xv, v in zip(r["x"], r["y"]) if xv <= 0)
+
+
+def test_superficie():
+    r = muestrear_superficie("x^2 - y^2", (-2, 2), (-2, 2), n=5)
+    assert len(r["z"]) == 5 and len(r["z"][0]) == 5 and r["z"][0][0] == 0
+
+
+def test_campo():
+    vs = {(v["x"], v["y"]): (v["u"], v["v"]) for v in muestrear_campo(("-y", "x"), (-1, 1), n=3)}
+    assert len(vs) == 9 and vs[(1.0, 0.0)] == (0.0, 1.0)
+
+
+@pytest.mark.parametrize("expr,dom", [("x^2", (3, 1)), ("x +* 1", (0, 1)), ("x*w", (0, 1))])
+def test_entradas_invalidas(expr, dom):
+    with pytest.raises(ErrorCalculo):
+        muestrear_2d(expr, dom)
