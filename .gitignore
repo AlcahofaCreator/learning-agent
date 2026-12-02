@@ -1,0 +1,22 @@
+# Datos personales del tutor (material, clases, progreso)
+datos/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Node (por si se usa alguna herramienta de front)
+node_modules/
+
+# Entorno y secretos
+.env
+.env.*
+
+# Logs
+*.log
+
+# Configuración local de Claude Code
+.claude/settings.local.json
