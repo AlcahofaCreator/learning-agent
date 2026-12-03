@@ -47,21 +47,34 @@ class Frases:
     def _buscar_corte(self) -> tuple[int, bool] | None:
         """Devuelve (posición, es_salto_de_línea) del primer corte posible."""
         b = self._buffer
+        dentro_de_formula = False
         for i, c in enumerate(b):
-            if c == "\n":
+            if c == "$":
+                dentro_de_formula = not dentro_de_formula
+            elif dentro_de_formula:
+                continue
+            elif c == "\n":
                 return i, True
-            if c in _TERMINADORES and i + 1 < len(b) and b[i + 1].isspace():
-                if c == "." and self._es_abreviatura(b[:i]):
+            elif c in _TERMINADORES and i + 1 < len(b) and b[i + 1].isspace():
+                if c == "." and self._no_termina_frase(b[:i]):
                     continue
                 return i, False
         return None
 
     @staticmethod
-    def _es_abreviatura(antes: str) -> bool:
+    def _no_termina_frase(antes: str) -> bool:
+        """Abreviaturas y numeración de lista ("1.") no terminan la frase."""
         m = _ULTIMA_PALABRA.search(antes)
-        return bool(m) and m.group(1).lower() in _ABREVIATURAS
+        if not m:
+            return False
+        palabra = m.group(1)
+        if palabra.lower() in _ABREVIATURAS:
+            return True
+        # Una cifra sola al inicio de línea es numeración de lista.
+        return palabra.isdigit() and antes[: m.start()].rsplit("\n", 1)[-1].strip() == ""
 
     def _incorporar(self, segmento: str, salida: list[str]) -> None:
+        segmento = _VINETA.sub("", segmento)
         if not segmento:
             return
         if not self._hubo_salida:

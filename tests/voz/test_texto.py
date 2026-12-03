@@ -70,3 +70,27 @@ def test_limpiar_markdown_y_latex():
 def test_limpiar_numeradas_y_llaves():
     assert limpiar_para_voz("1. uno\n2. dos") == "uno. dos"
     assert limpiar_para_voz("vale $x^{2}$ ya") == "vale x^2 ya"
+
+
+def _en_fragmentos(texto: str, tam: int) -> list[str]:
+    f = Frases()
+    salida: list[str] = []
+    for i in range(0, len(texto), tam):
+        salida += f.agregar(texto[i : i + tam])
+    return salida + f.cortar()
+
+
+def test_listas_numeradas_no_se_parten_en_el_numero():
+    texto = "Mira esto:\n1. uno largo largo largo\n2. dos largo largo largo\n"
+    esperado = ["Mira esto:", "uno largo largo largo dos largo largo largo"]
+    assert _en_fragmentos(texto, len(texto)) == esperado
+    for tam in (1, 2, 3):
+        assert _en_fragmentos(texto, tam) == esperado
+
+
+def test_formulas_no_se_parten():
+    texto = "Vale $a: b$ y $x. y$ listo. "
+    esperado = ["Vale $a: b$ y $x. y$ listo."]
+    assert _en_fragmentos(texto, len(texto)) == esperado
+    for tam in (1, 2, 3):
+        assert _en_fragmentos(texto, tam) == esperado
