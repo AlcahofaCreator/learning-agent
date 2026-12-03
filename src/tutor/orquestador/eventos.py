@@ -49,8 +49,19 @@ Evento = (
 )
 
 
+def _obj(x) -> dict:
+    """Devuelve x si es un objeto JSON; si no, un dict vacío."""
+    return x if isinstance(x, dict) else {}
+
+
 def interpretar(linea: str) -> Evento | None:
-    """Devuelve el evento de una línea, o None si es ignorable o no es JSON válido."""
+    """Devuelve el evento de una línea, o None si es ignorable o no es JSON válido.
+
+    Nunca lanza por formas inesperadas. Un mensaje `user` con varios `tool_result`
+    devuelve solo el primero (basta para saber que una herramienta terminó).
+    Las líneas de subagentes (`parent_tool_use_id` no nulo) no producen
+    TextoDelta, HerramientaInicio ni HerramientaResultado.
+    """
     try:
         msg = json.loads(linea)
     except (json.JSONDecodeError, TypeError):
@@ -58,25 +69,29 @@ def interpretar(linea: str) -> Evento | None:
     if not isinstance(msg, dict):
         return None
     tipo = msg.get("type")
+    es_principal = msg.get("parent_tool_use_id") is None
 
     if tipo == "system" and msg.get("subtype") == "init":
         return Init(msg.get("session_id", ""), msg.get("apiKeySource", ""))
 
     if tipo == "stream_event":
-        ev = msg.get("event") or {}
+        if not es_principal:
+            return None
+        ev = _obj(msg.get("event"))
         if ev.get("type") == "content_block_delta":
-            delta = ev.get("delta") or {}
-            # El texto de los subagentes no se dice en voz alta.
-            if delta.get("type") == "text_delta" and msg.get("parent_tool_use_id") is None:
-                return TextoDelta(delta.get("text", ""))
+            delta = _obj(ev.get("delta"))
+            if delta.get("type") == "text_delta":
+                return TextoDelta(str(delta.get("text", "")))
         elif ev.get("type") == "content_block_start":
-            bloque = ev.get("content_block") or {}
+            bloque = _obj(ev.get("content_block"))
             if bloque.get("type") == "tool_use":
                 return HerramientaInicio(bloque.get("id", ""), bloque.get("name", ""))
         return None
 
     if tipo == "user":
-        contenido = (msg.get("message") or {}).get("content")
+        if not es_principal:
+            return None
+        contenido = _obj(msg.get("message")).get("content")
         if isinstance(contenido, list):
             for bloque in contenido:
                 if isinstance(bloque, dict) and bloque.get("type") == "tool_result":
@@ -84,15 +99,15 @@ def interpretar(linea: str) -> Evento | None:
         return None
 
     if tipo == "rate_limit_event":
-        info = msg.get("rate_limit_info") or {}
+        info = _obj(msg.get("rate_limit_info"))
         return Limite(info.get("status", ""), info.get("resetsAt"))
 
     if tipo == "result":
         subtipo = msg.get("subtype", "")
-        return FinTurno(ok=subtipo == "success", subtipo=subtipo)
+        return FinTurno(ok=subtipo == "success" and msg.get("is_error") is not True, subtipo=subtipo)
 
     if tipo == "control_response":
-        resp = msg.get("response") or {}
+        resp = _obj(msg.get("response"))
         return RespuestaControl(resp.get("request_id", ""), resp.get("subtype") == "success")
 
     return None

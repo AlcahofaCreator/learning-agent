@@ -50,3 +50,31 @@ def test_init_limite_resultado_y_control():
     assert interpretar('{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}') == HerramientaResultado("t1")
     assert interpretar('{"type":"control_response","response":{"subtype":"success","request_id":"r1"}}') == RespuestaControl("r1", True)
     assert interpretar('{"type":"control_response","response":{"subtype":"error","request_id":"r2"}}') == RespuestaControl("r2", False)
+
+
+def test_formas_inesperadas_no_lanzan():
+    lineas = [
+        '{"type":"stream_event","event":"x"}',
+        '{"type":"stream_event","event":{"type":"content_block_delta","delta":[1]}}',
+        '{"type":"stream_event","event":{"type":"content_block_start","content_block":"x"}}',
+        '{"type":"user","message":"x"}',
+        '{"type":"rate_limit_event","rate_limit_info":"x"}',
+        '{"type":"control_response","response":"x"}',
+    ]
+    for l in lineas:
+        assert interpretar(l) in (None, Limite("", None), RespuestaControl("", False))
+
+
+def test_exito_con_is_error_no_es_ok():
+    assert interpretar('{"type":"result","subtype":"success","is_error":true}') == FinTurno(ok=False, subtipo="success")
+
+
+def test_varios_tool_result_devuelve_el_primero():
+    l = '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"},{"type":"tool_result","tool_use_id":"b"}]}}'
+    assert interpretar(l) == HerramientaResultado("a")
+
+
+def test_herramientas_de_subagente_se_ignoran():
+    ini = '{"type":"stream_event","parent_tool_use_id":"t","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"i","name":"n"}}}'
+    res = '{"type":"user","parent_tool_use_id":"t","message":{"content":[{"type":"tool_result","tool_use_id":"i"}]}}'
+    assert interpretar(ini) is None and interpretar(res) is None
