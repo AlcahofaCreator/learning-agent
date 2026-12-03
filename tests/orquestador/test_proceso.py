@@ -1,0 +1,156 @@
+import asyncio
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from tutor.config import Config
+from tutor.orquestador.eventos import FinTurno, HerramientaInicio, HerramientaResultado, TextoDelta
+from tutor.orquestador.proceso import ErrorProceso, ProcesoClaude, comando_claude, entorno_sin_api_key
+
+FALSO = str(Path(__file__).resolve().parents[1] / "falsos" / "claude_falso.py")
+
+
+def falso(guion, *extra):
+    return [sys.executable, FALSO, "--guion", json.dumps(guion), *extra]
+
+
+async def recolectar_hasta_fin(p, timeout=10):
+    evs = []
+
+    async def _leer():
+        while True:
+            e = await p.eventos.get()
+            if e is None:
+                return
+            evs.append(e)
+            if isinstance(e, FinTurno):
+                return
+
+    await asyncio.wait_for(_leer(), timeout)
+    return evs
+
+
+@pytest.fixture
+async def abrir(tmp_path):
+    abiertos = []
+
+    async def _abrir(comando):
+        p = ProcesoClaude(comando, cwd=tmp_path)
+        abiertos.append(p)
+        return p
+
+    yield _abrir
+    for p in abiertos:
+        await p.cerrar()
+
+
+async def test_turno_con_falso_da_texto_y_fin(abrir):
+    p = await abrir(falso([[{"texto": "Hola. Mira.", "trozos": 3}]]))
+    init = await p.iniciar()
+    assert init.api_key_source == "none"
+    await p.enviar("hola")
+    evs = await recolectar_hasta_fin(p)
+    assert "".join(e.texto for e in evs if isinstance(e, TextoDelta)) == "Hola. Mira."
+    assert evs[-1] == FinTurno(True, "success")
+
+
+async def test_herramienta_emite_inicio_y_resultado(abrir):
+    p = await abrir(falso([[{"herramienta": "formula", "args": {"id": "f", "latex": "x"}}, {"texto": "Listo."}]]))
+    await p.iniciar()
+    await p.enviar("hola")
+    evs = await recolectar_hasta_fin(p)
+    ini = [e for e in evs if isinstance(e, HerramientaInicio)]
+    assert ini and ini[0].nombre == "mcp__pizarron__formula"
+    assert any(isinstance(e, HerramientaResultado) and e.tool_use_id == ini[0].id for e in evs)
+
+
+async def test_api_key_rechazada_mata_proceso(abrir):
+    p = await abrir(falso([], "--api-key-source", "ANTHROPIC_API_KEY"))
+    with pytest.raises(ErrorProceso, match="suscripción"):
+        await p.iniciar()
+    assert not p.vivo
+
+
+async def test_interrumpir_termina_turno_y_sigue_vivo(abrir):
+    p = await abrir(falso([[{"espera": 5}], [{"texto": "Sigo."}]]))
+    await p.iniciar()
+    await p.enviar("largo")
+    await asyncio.sleep(0.3)
+    loop = asyncio.get_running_loop()
+    t0 = loop.time()
+    await p.interrumpir()
+    evs = await recolectar_hasta_fin(p, timeout=5)
+    assert loop.time() - t0 < 2
+    assert evs[-1] == FinTurno(False, "error_during_execution")
+    assert p.vivo
+    await p.enviar("otro")
+    evs = await recolectar_hasta_fin(p)
+    assert "".join(e.texto for e in evs if isinstance(e, TextoDelta)) == "Sigo."
+
+
+async def test_comando_inexistente_da_error_legible(tmp_path):
+    with pytest.raises(ErrorProceso, match="No encontré Claude Code"):
+        await ProcesoClaude(["no-existe-claude-xyz"], cwd=tmp_path).iniciar()
+
+
+async def test_cerrar_termina_hijo(abrir):
+    p = await abrir(falso([]))
+    await p.iniciar()
+    assert p.vivo
+    await p.cerrar()
+    assert not p.vivo
+
+
+def test_comando_y_entorno(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "y")
+    env = entorno_sin_api_key()
+    assert "ANTHROPIC_API_KEY" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
+    c = comando_claude(Config(), Path("m.json"))
+    assert "--bare" not in c and c[c.index("--setting-sources") + 1] == "project,local"
+    assert c[c.index("--allowedTools") + 1] == "Task" and "--strict-mcp-config" in c
+    assert c[c.index("--mcp-config") + 1] == "m.json" and c[c.index("--model") + 1] == "sonnet"
+
+
+def test_comando_configurado_se_usa(monkeypatch):
+    c = comando_claude(Config(comando_claude=["py", "falso.py"]), Path("m.json"))
+    assert c == ["py", "falso.py"]
+
+
+async def test_falso_llama_al_mcp_por_http(abrir):
+    recibidos = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            cuerpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            recibidos.append(cuerpo)
+            datos = json.dumps({"jsonrpc": "2.0", "id": cuerpo.get("id"), "result": {}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(datos)))
+            self.end_headers()
+            self.wfile.write(datos)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}/mcp"
+        p = await abrir(falso([[{"herramienta": "formula", "args": {"id": "f"}}]], "--mcp-url", url))
+        await p.iniciar()
+        await p.enviar("hola")
+        evs = await recolectar_hasta_fin(p)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    metodos = [r["method"] for r in recibidos]
+    assert "initialize" in metodos and "tools/call" in metodos
+    llamada = next(r for r in recibidos if r["method"] == "tools/call")
+    assert llamada["params"] == {"name": "formula", "arguments": {"id": "f"}}
+    assert any(isinstance(e, HerramientaResultado) for e in evs)
