@@ -45,3 +45,49 @@ async def test_id_inexistente_no_difunde():
     with pytest.raises(ValueError, match="no existe"):
         await hub.borrar("fantasma")
     assert len(ws.recibidos) == 1  # solo el snapshot
+
+
+async def test_difundir_false_actualiza_estado_sin_enviar():
+    hub, ws = PizarronHub(), WSFalso()
+    await hub.conectar(ws)
+    msg = await hub.poner(ElementoFormula(id="a", latex="x"), difundir=False)
+    assert msg["tipo"] == "elemento" and hub.snapshot()["elementos"][0]["id"] == "a"
+    assert len(ws.recibidos) == 1  # solo el snapshot
+
+
+async def test_difundir_excepto_y_solo():
+    hub, a, b = PizarronHub(), WSFalso(), WSFalso()
+    await hub.conectar(a)
+    await hub.conectar(b)
+    await hub.difundir({"tipo": "limpiar"}, excepto=a)
+    await hub.difundir({"tipo": "limpiar"}, solo=a)
+    assert len(a.recibidos) == 2 and len(b.recibidos) == 2
+
+
+async def test_validacion_sigue_con_difundir_false():
+    with pytest.raises(ValueError, match="no existe"):
+        await PizarronHub().borrar("x", difundir=False)
+
+
+async def test_operaciones_devuelven_el_mensaje_sin_seq():
+    hub = PizarronHub()
+    msg = await hub.limpiar(difundir=False)
+    assert msg == {"tipo": "limpiar"}
+
+
+async def test_enviar_a_no_usa_seq_y_descarta_conexion_muerta():
+    class Muerta:
+        viva = True
+
+        async def send_json(self, m):
+            if not self.viva:
+                raise RuntimeError("cerrada")
+
+    hub, ws, muerta = PizarronHub(), WSFalso(), Muerta()
+    await hub.conectar(ws)
+    await hub.conectar(muerta)
+    muerta.viva = False
+    await hub.enviar_a(ws, {"tipo": "x"})
+    assert ws.recibidos[-1] == {"tipo": "x"}
+    await hub.enviar_a(muerta, {"tipo": "x"})
+    assert hub.conexiones == frozenset({ws})

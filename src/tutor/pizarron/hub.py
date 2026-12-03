@@ -46,46 +46,69 @@ class PizarronHub:
     def desconectar(self, ws: Conexion) -> None:
         self._conexiones.discard(ws)
 
-    async def _difundir(self, mensaje: dict) -> None:
+    @property
+    def conexiones(self) -> frozenset[Conexion]:
+        return frozenset(self._conexiones)
+
+    async def _enviar(self, ws: Conexion, mensaje: dict) -> None:
+        # Quien llama ya tiene el candado; una conexión que falla se descarta.
+        try:
+            await ws.send_json(mensaje)
+        except Exception:
+            self._conexiones.discard(ws)
+
+    async def difundir(
+        self, mensaje: dict, *, solo: Conexion | None = None, excepto: Conexion | None = None
+    ) -> None:
+        """Asigna `seq` y envía a todas las conexiones, a una sola (`solo`) o a todas menos una."""
         async with self._candado:
             self._seq += 1
             mensaje = {**mensaje, "seq": self._seq}
-            muertas = []
-            for ws in list(self._conexiones):
-                try:
-                    await ws.send_json(mensaje)
-                except Exception:
-                    muertas.append(ws)
-            for ws in muertas:
-                self._conexiones.discard(ws)
+            destinos = [solo] if solo is not None else [w for w in self._conexiones if w is not excepto]
+            for ws in destinos:
+                await self._enviar(ws, mensaje)
+
+    async def enviar_a(self, ws: Conexion, mensaje: dict) -> None:
+        """Envía a una conexión un mensaje que no es del hub (sin `seq`)."""
+        async with self._candado:
+            await self._enviar(ws, mensaje)
+
+    async def _emitir(self, mensaje: dict, difundir: bool) -> dict:
+        if difundir:
+            await self.difundir(mensaje)
+        return mensaje
 
     # --- operaciones --------------------------------------------------------
-    async def mostrar_plan(self, plan: Plan) -> None:
+    async def mostrar_plan(self, plan: Plan, *, difundir: bool = True) -> dict:
         self._plan = plan
         if self._seccion and not any(s.id == self._seccion for s in plan.secciones):
             self._seccion = None
-        await self._difundir({"tipo": "plan", "plan": plan.model_dump(), "seccion_actual": self._seccion})
+        return await self._emitir(
+            {"tipo": "plan", "plan": plan.model_dump(), "seccion_actual": self._seccion}, difundir
+        )
 
-    async def avanzar(self, seccion_id: str) -> None:
+    async def avanzar(self, seccion_id: str, *, difundir: bool = True) -> dict:
         if not self._plan or not any(s.id == seccion_id for s in self._plan.secciones):
             raise ValueError(f"La sección «{seccion_id}» no existe en el plan actual.")
         self._seccion = seccion_id
-        await self._difundir({"tipo": "plan", "plan": self._plan.model_dump(), "seccion_actual": seccion_id})
+        return await self._emitir(
+            {"tipo": "plan", "plan": self._plan.model_dump(), "seccion_actual": seccion_id}, difundir
+        )
 
-    async def poner(self, elemento) -> None:
+    async def poner(self, elemento, *, difundir: bool = True) -> dict:
         datos = elemento.model_dump()
         self._elementos[datos["id"]] = datos  # reemplazar conserva la posición
-        await self._difundir({"tipo": "elemento", "elemento": datos})
+        return await self._emitir({"tipo": "elemento", "elemento": datos}, difundir)
 
-    async def resaltar(self, id: str) -> None:
+    async def resaltar(self, id: str, *, difundir: bool = True) -> dict:
         self._existe(id)
-        await self._difundir({"tipo": "resaltar", "id": id})
+        return await self._emitir({"tipo": "resaltar", "id": id}, difundir)
 
-    async def borrar(self, id: str) -> None:
+    async def borrar(self, id: str, *, difundir: bool = True) -> dict:
         self._existe(id)
         del self._elementos[id]
-        await self._difundir({"tipo": "borrar", "id": id})
+        return await self._emitir({"tipo": "borrar", "id": id}, difundir)
 
-    async def limpiar(self) -> None:
+    async def limpiar(self, *, difundir: bool = True) -> dict:
         self._elementos.clear()
-        await self._difundir({"tipo": "limpiar"})
+        return await self._emitir({"tipo": "limpiar"}, difundir)
