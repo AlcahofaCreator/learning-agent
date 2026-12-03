@@ -6,7 +6,8 @@ import re
 
 _TERMINADORES = ".?!:…"
 _ABREVIATURAS = {"aprox", "p", "ej", "etc", "pág", "núm", "vs"}
-_ULTIMA_PALABRA = re.compile(r"(\w+)$")
+_MAX_FORMULA = 150
+_ULTIMA_PALABRA =re.compile(r"(\w+)$")
 
 
 class Frases:
@@ -47,18 +48,28 @@ class Frases:
     def _buscar_corte(self) -> tuple[int, bool] | None:
         """Devuelve (posición, es_salto_de_línea) del primer corte posible."""
         b = self._buffer
-        dentro_de_formula = False
-        for i, c in enumerate(b):
-            if c == "$":
-                dentro_de_formula = not dentro_de_formula
-            elif dentro_de_formula:
+        apertura: int | None = None  # posición del "$" que abre una fórmula
+        i = 0
+        while i < len(b):
+            c = b[i]
+            if apertura is not None:
+                # La retención es acotada: un "$" sin cierre se toma como literal.
+                if i - apertura > _MAX_FORMULA or b[i : i + 2] == "\n\n":
+                    i, apertura = apertura + 1, None
+                    continue
+                if c == "$":
+                    apertura = None
+                i += 1
                 continue
+            if c == "$":
+                if not (i + 1 < len(b) and b[i + 1].isdigit()):  # "$5" es dinero
+                    apertura = i
             elif c == "\n":
                 return i, True
             elif c in _TERMINADORES and i + 1 < len(b) and b[i + 1].isspace():
-                if c == "." and self._no_termina_frase(b[:i]):
-                    continue
-                return i, False
+                if not (c == "." and self._no_termina_frase(b[:i])):
+                    return i, False
+            i += 1
         return None
 
     @staticmethod

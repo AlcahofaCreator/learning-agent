@@ -94,3 +94,27 @@ def test_formulas_no_se_parten():
     assert _en_fragmentos(texto, len(texto)) == esperado
     for tam in (1, 2, 3):
         assert _en_fragmentos(texto, tam) == esperado
+
+
+def test_dinero_no_abre_formula():
+    texto = "Cuesta $5 la entrada. Luego seguimos con la idea. "
+    esperado = ["Cuesta $5 la entrada.", "Luego seguimos con la idea."]
+    assert _en_fragmentos(texto, len(texto)) == esperado
+    for tam in (1, 2, 3):
+        assert _en_fragmentos(texto, tam) == esperado
+
+
+def test_dolar_sin_cierre_no_silencia_para_siempre():
+    texto = "Dice $a y sigue " + "palabra " * 25 + "fin de la frase. Otra frase que sigue ya. "
+    esperado = _en_fragmentos(texto, len(texto))
+    assert esperado[0].startswith("Dice $a") and len(esperado) == 2
+    for tam in (1, 2, 3):
+        assert _en_fragmentos(texto, tam) == esperado
+
+
+def test_linea_en_blanco_cierra_la_retencion():
+    texto = "Primera frase larga de prueba. Vale $x\n\nSegunda frase larga de prueba. "
+    esperado = _en_fragmentos(texto, len(texto))
+    assert esperado == ["Primera frase larga de prueba.", "Vale $x Segunda frase larga de prueba."]
+    for tam in (1, 2, 3):
+        assert _en_fragmentos(texto, tam) == esperado
