@@ -1,4 +1,4 @@
-"""Aplicación web: página del pizarrón, WebSocket y endpoint MCP en /mcp."""
+"""Aplicación web: página del pizarrón, WebSocket y endpoints MCP en /mcp y /mcp-voz."""
 
 from __future__ import annotations
 
@@ -6,32 +6,53 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .calculo.limite import precalentar
-from .config import CARPETA_WEB
+from .config import CARPETA_WEB, Config, cargar_config
 from .mcp_server import crear_mcp
+from .orquestador.fila import HubDeVoz
 from .pizarron.hub import PizarronHub
+from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
 
 
-def crear_app(hub: PizarronHub | None = None) -> FastAPI:
+def crear_app(
+    hub: PizarronHub | None = None,
+    *,
+    config: Config | None = None,
+    motor_tts: MotorTTS | None = None,
+) -> FastAPI:
     hub = hub or PizarronHub()
+    config = config or cargar_config()
+    voz = Voz(motor_tts or EdgeTTS(config.voz, config.velocidad))
+    almacen = AlmacenAudio()
+    hub_voz = HubDeVoz(hub)
     mcp = crear_mcp(hub)
     # La ruta /mcp de la app MCP se agrega tal cual a FastAPI: responde sin redirección.
     mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", stateless_http=True)
+    # Segundo MCP, el que usa el tutor por voz: sus dibujos pasan por la fila del turno.
+    mcp_voz = crear_mcp(hub_voz)
+    mcp_voz_app = mcp_voz.streamable_http_app(streamable_http_path="/mcp-voz", stateless_http=True)
 
     @asynccontextmanager
     async def ciclo_de_vida(_: FastAPI):
         # arranca el proceso de cálculo en segundo plano para que la primera llamada sea rápida
         calentando = asyncio.create_task(precalentar())
-        async with mcp_app.router.lifespan_context(mcp_app):
+        async with (
+            mcp_app.router.lifespan_context(mcp_app),
+            mcp_voz_app.router.lifespan_context(mcp_voz_app),
+        ):
             yield
         calentando.cancel()
 
     app = FastAPI(title="Pizarrón del tutor", lifespan=ciclo_de_vida)
     app.state.hub = hub
     app.state.mcp = mcp
+    app.state.config = config
+    app.state.voz = voz
+    app.state.almacen = almacen
+    app.state.hub_voz = hub_voz
 
     @app.get("/", include_in_schema=False)
     async def pagina() -> FileResponse:
@@ -49,6 +70,14 @@ def crear_app(hub: PizarronHub | None = None) -> FastAPI:
         finally:
             hub.desconectar(socket)
 
+    @app.get("/audio/{id}", include_in_schema=False)
+    async def audio(id: str) -> Response:
+        datos = almacen.obtener(id)
+        if datos is None:
+            return Response(status_code=404)
+        return Response(datos, media_type="audio/mpeg")
+
     app.router.routes.extend(mcp_app.routes)
+    app.router.routes.extend(mcp_voz_app.routes)
     app.mount("/static", StaticFiles(directory=CARPETA_WEB), name="static")
     return app
