@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -14,7 +15,21 @@ from .config import CARPETA_WEB, Config, cargar_config
 from .mcp_server import crear_mcp
 from .orquestador.fila import HubDeVoz
 from .pizarron.hub import PizarronHub
+from .voz.muletillas import Muletillas
 from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
+
+
+registro = logging.getLogger(__name__)
+
+
+async def _preparar_muletillas(muletillas: Muletillas) -> None:
+    """Pregenera las muletillas en segundo plano; un fallo nunca rompe el arranque."""
+    try:
+        await muletillas.preparar()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        registro.warning("No se pudieron preparar las muletillas", exc_info=True)
 
 
 def crear_app(
@@ -25,7 +40,11 @@ def crear_app(
 ) -> FastAPI:
     hub = hub or PizarronHub()
     config = config or cargar_config()
-    voz = Voz(motor_tts or EdgeTTS(config.voz, config.velocidad))
+    motor = motor_tts or EdgeTTS(config.voz, config.velocidad)
+    voz = Voz(motor)
+    carpeta_muletillas = config.datos / "cache" / "muletillas"
+    carpeta_muletillas.mkdir(parents=True, exist_ok=True)
+    muletillas = Muletillas(carpeta_muletillas, motor, config.voz)
     almacen = AlmacenAudio()
     hub_voz = HubDeVoz(hub)
     mcp = crear_mcp(hub)
@@ -39,12 +58,14 @@ def crear_app(
     async def ciclo_de_vida(_: FastAPI):
         # arranca el proceso de cálculo en segundo plano para que la primera llamada sea rápida
         calentando = asyncio.create_task(precalentar())
+        preparando = asyncio.create_task(_preparar_muletillas(muletillas))
         async with (
             mcp_app.router.lifespan_context(mcp_app),
             mcp_voz_app.router.lifespan_context(mcp_voz_app),
         ):
             yield
         calentando.cancel()
+        preparando.cancel()
 
     app = FastAPI(title="Pizarrón del tutor", lifespan=ciclo_de_vida)
     app.state.hub = hub
@@ -53,6 +74,7 @@ def crear_app(
     app.state.voz = voz
     app.state.almacen = almacen
     app.state.hub_voz = hub_voz
+    app.state.muletillas = muletillas
 
     @app.get("/", include_in_schema=False)
     async def pagina() -> FileResponse:
@@ -79,5 +101,6 @@ def crear_app(
 
     app.router.routes.extend(mcp_app.routes)
     app.router.routes.extend(mcp_voz_app.routes)
+    app.mount("/muletillas", StaticFiles(directory=carpeta_muletillas), name="muletillas")
     app.mount("/static", StaticFiles(directory=CARPETA_WEB), name="static")
     return app
