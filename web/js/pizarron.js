@@ -4,11 +4,74 @@
 const contenedor = () => document.getElementById("elementos");
 const RETRASO_PASO_MS = 600;
 
-const TEMA_PLOTLY = {
+import { temaActual } from "./tema.js";
+
+const BASE_PLOTLY = {
   paper_bgcolor: "rgba(0,0,0,0)",
   plot_bgcolor: "rgba(0,0,0,0)",
-  font: { family: '"Source Sans 3", "Segoe UI", sans-serif', size: 14, color: "#1d2330" },
+  font: { family: '"Source Sans 3", "Segoe UI", sans-serif', size: 14 },
 };
+
+const PALETAS = {
+  claro: { texto: "#1d2330", rejilla: "rgba(29,35,48,0.12)", cero: "rgba(29,35,48,0.45)", fondoEtiqueta: "#ffffff", bordeEtiqueta: "#cfc8b8" },
+  oscuro: { texto: "#e7e3da", rejilla: "rgba(231,227,218,0.16)", cero: "rgba(231,227,218,0.5)", fondoEtiqueta: "#1e222a", bordeEtiqueta: "#4a5161" },
+};
+
+function ejes(p) {
+  return {
+    gridcolor: p.rejilla, zerolinecolor: p.cero, linecolor: p.cero,
+    tickfont: { color: p.texto }, title: { font: { color: p.texto } },
+  };
+}
+
+// Los colores que dependen del tema, en el formato anidado de Plotly.
+function coloresTema(tema, es3d) {
+  const p = PALETAS[tema];
+  const base = {
+    font: { color: p.texto },
+    legend: { font: { color: p.texto } },
+    hoverlabel: { bgcolor: p.fondoEtiqueta, bordercolor: p.bordeEtiqueta, font: { color: p.texto } },
+  };
+  if (es3d) {
+    const eje = { ...ejes(p), backgroundcolor: "rgba(0,0,0,0)" };
+    base.scene = { xaxis: eje, yaxis: eje, zaxis: eje };
+  } else {
+    base.xaxis = ejes(p);
+    base.yaxis = ejes(p);
+  }
+  return base;
+}
+
+function esObjeto(v) {
+  return v && typeof v === "object" && !Array.isArray(v);
+}
+
+function fusionar(a, b) {
+  const r = { ...a };
+  for (const [k, v] of Object.entries(b)) r[k] = esObjeto(v) && esObjeto(r[k]) ? fusionar(r[k], v) : v;
+  return r;
+}
+
+// {a: {b: 1}} -> {"a.b": 1}, el formato que pide Plotly.relayout.
+function aplanar(obj, prefijo = "", salida = {}) {
+  for (const [k, v] of Object.entries(obj)) {
+    const clave = prefijo ? `${prefijo}.${k}` : k;
+    if (esObjeto(v)) aplanar(v, clave, salida);
+    else salida[clave] = v;
+  }
+  return salida;
+}
+
+function layoutTematizado(layout, es3d) {
+  return fusionar(fusionar(layout, BASE_PLOTLY), coloresTema(temaActual(), es3d));
+}
+
+document.addEventListener("tema-cambiado", () => {
+  contenedor().querySelectorAll(".grafica .lienzo").forEach((div) => {
+    if (!div.data) return; // todavía no se ha dibujado
+    Plotly.relayout(div, aplanar(coloresTema(temaActual(), div.classList.contains("alto"))));
+  });
+});
 
 function latex(nodo, tex) {
   try {
@@ -60,7 +123,7 @@ function dibujarGrafica(t, el) {
   const es3d = el.figura.data.some((d) => d.type === "surface");
   div.className = "lienzo" + (es3d ? " alto" : "");
   t.append(div);
-  const layout = { ...el.figura.layout, ...TEMA_PLOTLY };
+  const layout = layoutTematizado(el.figura.layout, es3d);
   requestAnimationFrame(() =>
     Plotly.react(div, el.figura.data, layout, { responsive: true, displaylogo: false })
   );

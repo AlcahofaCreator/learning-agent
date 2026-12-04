@@ -62,7 +62,7 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
             raise ErrorCalculo('Cada punto debe ser {"x": número, "y": número, "etiqueta": "..."}.') from e
         data.append({"type": "scatter", "mode": "markers+text", "x": xs, "y": ys,
                      "text": [p.get("etiqueta", "") for p in puntos], "textposition": "top center",
-                     "marker": {"size": 10, "color": "#222"}, "name": "puntos"})
+                     "marker": {"size": 10, "color": "#7b8494"}, "name": "puntos"})
     layout = _layout(showlegend=len(funciones) > 1)
     todas_y = [v for traza in data[: len(funciones)] for v in traza["y"]]
     rango = rango_y_robusto(todas_y)

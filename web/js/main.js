@@ -2,6 +2,7 @@ import { conectar } from "./conexion.js";
 import { aplicar } from "./pizarron.js";
 import { Reproductor } from "./reproductor.js";
 import { iniciarVoz } from "./voz.js";
+import { iniciarTema } from "./tema.js";
 
 const $ = (id) => document.getElementById(id);
 const estadoConexion = $("estado");
@@ -16,6 +17,7 @@ const lista = $("historial-lista");
 const boton = $("boton-voz");
 const formulario = $("formulario");
 const caja = $("caja-texto");
+iniciarTema($("boton-tema"));
 
 let escuchando = false;
 let estadoRepro = "listo";

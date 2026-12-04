@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pizarrón · learning-agent</title>
+<script>(function(){try{var t=localStorage.getItem("tema");if(t!=="oscuro"&&t!=="claro")t=matchMedia("(prefers-color-scheme: dark)").matches?"oscuro":"claro";document.documentElement.dataset.tema=t;}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
@@ -19,6 +20,7 @@
     <span id="estado-voz" class="estado-voz" aria-live="polite">Listo</span>
     <div class="derecha">
       <span id="reloj" class="reloj" title="Tiempo de sesión">00:00</span>
+      <button id="boton-tema" type="button" class="control" aria-pressed="false">Modo oscuro</button>
       <button id="boton-historial" type="button" class="control" aria-expanded="false" aria-controls="historial">Conversación</button>
       <span id="estado" class="estado desconectado">Conectando…</span>
     </div>
