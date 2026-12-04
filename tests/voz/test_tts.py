@@ -1,3 +1,4 @@
+import pytest
 import asyncio
 
 from tutor.config import cargar_config
@@ -129,3 +130,58 @@ async def test_edge_falla_solo_tras_todos_los_intentos(monkeypatch):
     assert await asyncio.wait_for(voz.sintetizar("hola"), 2) is None
     assert ComunicarFalso.creados == 3 and ComunicarFalso.cerrados == 3
     assert voz._fallos == 1  # la Voz cuenta un solo fallo por frase
+
+
+def test_tope_por_intento_crece_con_el_largo():
+    edge = tts.EdgeTTS("es-MX-DaliaNeural", "+0%")
+    assert edge.espera_para("") == 4.0
+    assert edge.espera_para("x" * 400) == pytest.approx(4.0 + 0.012 * 400)
+    assert edge.cota("x" * 400) == pytest.approx(3 * (4.0 + 4.8))
+
+
+async def test_edge_largo_no_se_corta_con_el_tope_base(monkeypatch):
+    class Lento(ComunicarFalso):
+        async def stream(self):
+            await asyncio.sleep(0.15)  # más que la base (0.1) pero menos que base + 0.012 * 400
+            yield {"type": "audio", "data": b"mp3"}
+
+    edge = preparar_edge(monkeypatch, [b"x"])
+    monkeypatch.setattr(tts.edge_tts, "Communicate", Lento)
+    Lento.planes = [None]
+    assert await asyncio.wait_for(edge.sintetizar("x" * 400), 2) == b"mp3"
+
+
+async def test_edge_limita_sintesis_paralelas(monkeypatch):
+    activos = maximo = 0
+
+    class Contador(ComunicarFalso):
+        async def stream(self):
+            nonlocal activos, maximo
+            activos += 1
+            maximo = max(maximo, activos)
+            try:
+                await asyncio.sleep(0.05)
+                yield {"type": "audio", "data": b"mp3"}
+            finally:
+                activos -= 1
+
+    edge = preparar_edge(monkeypatch, [b"x"] * 8)
+    monkeypatch.setattr(tts.edge_tts, "Communicate", Contador)
+    Contador.planes = [None] * 8
+    edge.espera_intento = 2.0
+    await asyncio.wait_for(asyncio.gather(*(edge.sintetizar("hola") for _ in range(8))), 5)
+    assert maximo == 3
+
+
+async def test_cancelar_una_espera_no_pierde_el_cupo(monkeypatch):
+    edge = preparar_edge(monkeypatch, ["colgar"] * 3)
+    edge.espera_intento = 30
+    colgadas = [asyncio.create_task(edge.sintetizar("a")) for _ in range(3)]
+    esperando = asyncio.create_task(edge.sintetizar("b"))
+    await asyncio.sleep(0.05)
+    esperando.cancel()
+    for t in colgadas:
+        t.cancel()
+    await asyncio.gather(esperando, *colgadas, return_exceptions=True)
+    ComunicarFalso.planes = [b"mp3"]
+    assert await asyncio.wait_for(edge.sintetizar("c"), 2) == b"mp3"

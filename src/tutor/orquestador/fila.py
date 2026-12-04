@@ -47,7 +47,7 @@ class FilaTurno:
         enviar: Callable[[dict], Awaitable[None]],
         difundir_otros: Callable[[dict], Awaitable[None]],
         espera_emparejar: float = 2.0,
-        espera_tts: float = 13.0,  # > peor caso de EdgeTTS (3 intentos de 4 s)
+        espera_tts: float | None = None,  # None: cota generosa según el largo de cada frase
     ) -> None:
         self.turno = turno
         self.activa = True
@@ -154,9 +154,15 @@ class FilaTurno:
         except Exception:
             registro.warning("No se pudo enviar el dibujo a la pestaña activa", exc_info=True)
 
+    def _tope_tts(self, texto: str) -> float:
+        """Nunca vence antes de que EdgeTTS termine sus reintentos para ese texto (3 × (4 s + 0.012 s/car.))."""
+        if self._espera_tts is not None:
+            return self._espera_tts
+        return 3 * (4.0 + 0.012 * len(texto)) + 4.0  # + margen por cupos de síntesis ocupados
+
     async def _emitir_frase(self, item: _Item) -> None:
         try:
-            audio = await asyncio.wait_for(item.tts, self._espera_tts)
+            audio = await asyncio.wait_for(item.tts, self._tope_tts(item.texto))
         except TimeoutError:
             registro.warning("La voz tardó demasiado; la frase se manda sin audio")
             audio = None

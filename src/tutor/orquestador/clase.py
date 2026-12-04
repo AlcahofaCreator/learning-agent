@@ -29,6 +29,7 @@ registro = logging.getLogger(__name__)
 MAX_TEXTO = 4000
 ESPERA_FIN_INTERRUPCION = 3.0
 AVISO_DESCONEXION = "El tutor se desconectó; tu próximo mensaje abre una sesión nueva."
+AVISO_ERROR_TURNO = "El tutor tuvo un problema al responder; vuelve a intentarlo."
 AVISO_NAVEGADOR = "La voz de Dalia no responde; sigo con la voz del navegador."
 AVISO_REINICIO = (
     "Reinicié la conexión con el tutor; empieza una sesión nueva y no recuerda lo anterior de esta clase."
@@ -219,12 +220,14 @@ class Clase:
     async def _leer(self, turno: _Turno) -> None:
         frases = Frases()
         murio = False
+        fallo = False
         while True:
             ev = await turno.proceso.eventos.get()
             if ev is None:
                 murio = True
                 break
             if isinstance(ev, FinTurno):
+                fallo = not ev.ok
                 break
             if turno.interrumpido:  # se descarta lo que queda del turno interrumpido
                 continue
@@ -241,6 +244,8 @@ class Clase:
             if not turno.interrumpido:
                 self._a_fila(turno, frases.cortar())
                 await turno.fila.cerrar()
+                if fallo and not murio and not turno.fila.frases_emitidas:
+                    await self._aviso("error", AVISO_ERROR_TURNO)
         finally:
             if not turno.interrumpido:  # si se interrumpió, ya lo cerró quien interrumpió
                 await self._cerrar_turno(turno)

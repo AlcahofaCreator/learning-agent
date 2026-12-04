@@ -190,8 +190,11 @@ class ProcesoClaude:
         if proc is None or proc.poll() is not None:
             return
         if sys.platform == "win32":  # mata también a los nietos (servidor MCP, node)
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                           capture_output=True, check=False)
+            try:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                               capture_output=True, check=False, timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
         else:
             proc.terminate()
         try:

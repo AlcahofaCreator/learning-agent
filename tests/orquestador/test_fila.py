@@ -205,3 +205,16 @@ def test_rutas_mcp_voz_y_audio():
         id_ = c.app.state.almacen.guardar(b"mp3")
         r = c.get(f"/audio/{id_}")
         assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
+
+
+def test_tope_de_voz_por_defecto_crece_con_el_largo():
+    async def probar():
+        fila, _, _, _ = montar()
+        fila._espera_tts = None
+        corto, largo = fila._tope_tts("hola"), fila._tope_tts("x" * 400)
+        await fila.cerrar()
+        return corto, largo
+
+    corto, largo = asyncio.run(probar())
+    assert corto > 12.0  # más que 3 intentos de 4 s
+    assert largo >= 3 * (4.0 + 0.012 * 400)

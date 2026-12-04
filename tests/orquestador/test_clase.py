@@ -165,6 +165,24 @@ def test_mcp_voz_json_apunta_al_puerto(tmp_path):
     assert datos == {"mcpServers": {"pizarron": {"type": "http", "url": "http://localhost:9123/mcp-voz"}}}
 
 
+def test_turno_con_error_sin_frases_avisa(servidor):
+    s = servidor([[[{"error": "error_during_execution"}]]])
+    ws = s.cliente()
+    mandar(ws, {"tipo": "mensaje", "texto": "hola", "origen": "texto"})
+    mensajes = recibir_hasta(ws, "turno_fin")
+    avisos = [m for m in mensajes if m["tipo"] == "aviso"]
+    assert avisos == [{"tipo": "aviso", "nivel": "error",
+                       "texto": "El tutor tuvo un problema al responder; vuelve a intentarlo."}]
+    assert mensajes[-1]["interrumpido"] is False
+
+
+def test_turno_con_error_pero_con_frases_no_avisa(servidor):
+    s = servidor([[[{"texto": "Algo dije."}, {"error": "error_during_execution"}]]])
+    ws = s.cliente()
+    mandar(ws, {"tipo": "mensaje", "texto": "hola", "origen": "texto"})
+    assert "aviso" not in tipos(recibir_hasta(ws, "turno_fin"))
+
+
 def test_muletilla_si_tarda(servidor):
     s = servidor([[[{"espera": 1.0}, {"texto": "Listo, ya lo tengo."}]]], umbral=0.2)
     ws = s.cliente()

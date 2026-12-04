@@ -24,20 +24,34 @@ class MotorTTS(Protocol):
 class EdgeTTS:
     """edge-tts a veces se cuelga (~1 de cada 6 llamadas): cada intento tiene tope y se reintenta.
 
-    En el peor caso tarda `(1 + reintentos) * espera_intento` (12 s por defecto) y lanza una sola vez.
+    El tope de cada intento crece con el largo del texto (`espera_intento + 0.012 * len(texto)`).
+    En el peor caso tarda `cota(texto)` y lanza una sola vez. Como máximo `MAX_PARALELAS` síntesis a la vez.
     """
+
+    MAX_PARALELAS = 3
+    SEGUNDOS_POR_CARACTER = 0.012
 
     def __init__(self, voz: str, velocidad: str, espera_intento: float = 4.0, reintentos: int = 2) -> None:
         self.voz = voz
         self.velocidad = velocidad
         self.espera_intento = espera_intento
         self.reintentos = reintentos
+        self._cupo = asyncio.Semaphore(self.MAX_PARALELAS)
+
+    def espera_para(self, texto: str) -> float:
+        """Tope de un intento para este texto."""
+        return self.espera_intento + self.SEGUNDOS_POR_CARACTER * len(texto)
+
+    def cota(self, texto: str) -> float:
+        """Peor caso de `sintetizar` (sin contar la espera por un cupo)."""
+        return (self.reintentos + 1) * self.espera_para(texto)
 
     async def sintetizar(self, texto: str) -> bytes:
         ultimo: Exception | None = None
         for intento in range(1, self.reintentos + 2):
             try:
-                return await asyncio.wait_for(self._intento(texto), self.espera_intento)
+                async with self._cupo:  # el `async with` libera el cupo aunque se cancele la espera
+                    return await asyncio.wait_for(self._intento(texto), self.espera_para(texto))
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # incluye TimeoutError: wait_for ya canceló el intento

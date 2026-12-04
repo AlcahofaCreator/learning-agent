@@ -64,8 +64,15 @@ export class Reproductor {
       if (!this.sonando) this._estado("pensando");
       return;
     }
-    if (typeof msg.turno === "number" && msg.turno < this.turno) return; // turno viejo
-    if (this.interrumpido && msg.turno <= this.turno) return; // rezagados tras interrumpir
+    const viejo = typeof msg.turno === "number" && msg.turno < this.turno;
+    const rezagado = this.interrumpido && msg.turno <= this.turno;
+    if (viejo || rezagado) {
+      // Un dibujo tardío ya cuenta como enviado en el servidor: se aplica de una vez, no se pierde.
+      if (msg.tipo === "dibujo") {
+        try { this.aplicar(msg.mensaje); } catch (e) { console.error(e); }
+      }
+      return; // el resto (frases, muletillas, fin) de un turno viejo o interrumpido se ignora
+    }
     if (typeof msg.turno === "number" && msg.turno > this.turno) {
       this.turno = msg.turno;
       this.interrumpido = false;
@@ -83,6 +90,10 @@ export class Reproductor {
         this._avanzar();
         break;
       case "turno_fin":
+        if (msg.interrumpido === true && msg.turno === this.turno) {
+          this.interrumpir(); // otra pestaña interrumpió este turno: aquí también se calla
+          break;
+        }
         this.finDeTurno = true;
         if (!this.sonando && !this.cola.length) this._estado("listo");
         break;

@@ -7,6 +7,7 @@ El guion es una lista de turnos; cada turno, una lista de acciones:
   {"herramienta": "formula", "args": {...}}      tool_use (+ llamada MCP si hay --mcp-url) y tool_result
   {"espera": 0.2}                                pausa en segundos (interrumpible)
   {"eco": true}                                  devuelve como texto el mensaje del usuario
+  {"error": "error_during_execution"}            termina el turno con ese result de error (is_error true)
   {"salir": 1}                                   termina el proceso con ese código
 Emite system/init al recibir cada mensaje user (nunca al arrancar, como Claude real).
 Cada mensaje `user` ejecuta el siguiente turno. Un `interrupt` corta el turno.
@@ -51,6 +52,11 @@ def llamar_mcp(url: str, nombre: str, args: dict) -> None:
 
 class Interrumpido(Exception):
     pass
+
+
+class ErrorDeTurno(Exception):
+    def __init__(self, subtipo: str) -> None:
+        self.subtipo = subtipo
 
 
 def main() -> None:
@@ -148,6 +154,8 @@ def main() -> None:
                     texto = "".join(b.get("text", "") for b in contenido if isinstance(b, dict))
                     evento({"type": "content_block_delta", "index": indice,
                             "delta": {"type": "text_delta", "text": texto}})
+                elif "error" in acc:
+                    raise ErrorDeTurno(str(acc["error"]))
                 elif "salir" in acc:
                     sys.stdout.flush()
                     os._exit(int(acc["salir"]))
@@ -156,6 +164,8 @@ def main() -> None:
                     while (resto := fin - time.monotonic()) > 0:
                         revisar_interrupcion(min(resto, 0.05))
             emitir({"type": "result", "subtype": "success", "is_error": False, "session_id": SESION})
+        except ErrorDeTurno as e:
+            emitir({"type": "result", "subtype": e.subtipo, "is_error": True, "session_id": SESION})
         except Interrumpido:
             emitir({"type": "result", "subtype": "error_during_execution", "is_error": True,
                     "session_id": SESION})

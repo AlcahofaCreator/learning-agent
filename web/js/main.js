@@ -136,6 +136,11 @@ function ponerHistorial(abierto) {
 $("boton-historial").addEventListener("click", () => ponerHistorial(panel.hidden));
 $("historial-cerrar").addEventListener("click", () => ponerHistorial(false));
 
+// Tras un clic el botón conserva el foco y Espacio lo "pulsaría" en vez de hablar: se le quita.
+document.querySelectorAll("button").forEach((b) => {
+  if (b !== boton) b.addEventListener("click", (e) => { if (e.detail > 0) b.blur(); }); // solo clics de ratón
+});
+
 let conexion = null;
 const enviar = (obj) => (conexion ? conexion.enviar(obj) : false);
 
@@ -176,6 +181,7 @@ formulario.addEventListener("submit", (e) => {
   interrumpirSiHaceFalta();
   if (enviar({ tipo: "mensaje", texto, origen: "texto" })) {
     caja.value = "";
+    caja.blur(); // así Espacio vuelve a ser "mantener para hablar"
     marcarEnviado(texto);
   } else {
     mostrarAviso("error", "Sin conexión con el tutor; reintentando… Tu mensaje sigue en la caja de texto.");
