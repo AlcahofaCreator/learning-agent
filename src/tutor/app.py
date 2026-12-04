@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -13,7 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from .calculo.limite import precalentar
 from .config import CARPETA_WEB, Config, cargar_config
 from .mcp_server import crear_mcp
+from .orquestador.clase import Clase
 from .orquestador.fila import HubDeVoz
+from .orquestador.proceso import ProcesoClaude, comando_claude
 from .pizarron.hub import PizarronHub
 from .voz.muletillas import Muletillas
 from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
@@ -32,12 +36,28 @@ async def _preparar_muletillas(muletillas: Muletillas) -> None:
         registro.warning("No se pudieron preparar las muletillas", exc_info=True)
 
 
+def _leer_json(texto: str | None) -> dict | None:
+    """El objeto JSON de un mensaje de texto, o None si no lo es."""
+    if not isinstance(texto, str):
+        return None
+    try:
+        datos = json.loads(texto)
+    except ValueError:
+        return None
+    return datos if isinstance(datos, dict) else None
+
+
 def crear_app(
     hub: PizarronHub | None = None,
     *,
     config: Config | None = None,
     motor_tts: MotorTTS | None = None,
+    fabrica_proceso: Callable[[], ProcesoClaude] | None = None,
+    puerto: int | None = None,
 ) -> FastAPI:
+    """Arma la app. `fabrica_proceso` crea el proceso de Claude Code de la clase por voz (por
+    defecto, `claude` con `datos/cache/mcp-voz.json`); `puerto` es el de `/mcp-voz` en ese
+    archivo (por defecto, `config.puerto`)."""
     hub = hub or PizarronHub()
     config = config or cargar_config()
     motor = motor_tts or EdgeTTS(config.voz, config.velocidad)
@@ -53,6 +73,20 @@ def crear_app(
     # Segundo MCP, el que usa el tutor por voz: sus dibujos pasan por la fila del turno.
     mcp_voz = crear_mcp(hub_voz)
     mcp_voz_app = mcp_voz.streamable_http_app(streamable_http_path="/mcp-voz", stateless_http=True)
+    # El Claude Code de la clase por voz solo ve este servidor MCP, con el nombre `pizarron`.
+    mcp_json = config.datos / "cache" / "mcp-voz.json"
+    mcp_json.parent.mkdir(parents=True, exist_ok=True)
+    url_mcp_voz = f"http://localhost:{puerto or config.puerto}/mcp-voz"
+    mcp_json.write_text(
+        json.dumps({"mcpServers": {"pizarron": {"type": "http", "url": url_mcp_voz}}}, indent=2),
+        encoding="utf-8",
+    )
+    fabrica = fabrica_proceso or (
+        lambda: ProcesoClaude(comando_claude(config, mcp_json), config.carpeta_sesion)
+    )
+    clase = Clase(
+        hub, hub_voz, voz, almacen, muletillas, fabrica, config.datos / "registros" / "voz.jsonl"
+    )
 
     @asynccontextmanager
     async def ciclo_de_vida(_: FastAPI):
@@ -63,7 +97,10 @@ def crear_app(
             mcp_app.router.lifespan_context(mcp_app),
             mcp_voz_app.router.lifespan_context(mcp_voz_app),
         ):
-            yield
+            try:
+                yield
+            finally:
+                await clase.cerrar()  # mata el proceso de Claude Code
         calentando.cancel()
         preparando.cancel()
 
@@ -75,6 +112,7 @@ def crear_app(
     app.state.almacen = almacen
     app.state.hub_voz = hub_voz
     app.state.muletillas = muletillas
+    app.state.clase = clase
 
     @app.get("/", include_in_schema=False)
     async def pagina() -> FileResponse:
@@ -85,11 +123,23 @@ def crear_app(
         await socket.accept()
         await hub.conectar(socket)
         try:
+            await clase.conectar(socket)
             while True:
-                await socket.receive_text()  # la página no manda nada por ahora
+                recibido = await socket.receive()
+                if recibido["type"] == "websocket.disconnect":
+                    break
+                msg = _leer_json(recibido.get("text"))
+                if msg is None:
+                    registro.info("La página mandó algo que no es un objeto JSON; lo ignoro")
+                    continue
+                try:
+                    await clase.recibir(socket, msg)
+                except Exception:
+                    registro.warning("Falló un mensaje de la página", exc_info=True)
         except WebSocketDisconnect:
             pass
         finally:
+            clase.desconectar(socket)
             hub.desconectar(socket)
 
     @app.get("/audio/{id}", include_in_schema=False)
