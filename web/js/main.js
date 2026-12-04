@@ -35,19 +35,37 @@ function pintarEstado() {
     boton.textContent = escuchando ? "Te escucho… suelta para enviar" : "Mantén presionado Espacio para hablar";
   }
   if (escuchando) {
+    if (!guardado) {
+      guardado = {
+        previo: subPrevio.textContent, oculto: subPrevio.hidden,
+        texto: subActual.dataset.texto || "", muletilla: subActual.dataset.muletilla === "1",
+      };
+    }
     subPrevio.textContent = "Tú · el tutor se calló para escucharte";
     subPrevio.className = "sub-previo escuchando";
     subPrevio.hidden = false;
-  } else {
-    subPrevio.classList.remove("escuchando");
+  } else if (guardado) {
+    // Si no se envió nada, se restauran los subtítulos de antes de escuchar.
+    subPrevio.textContent = guardado.previo;
+    subPrevio.className = "sub-previo";
+    subPrevio.hidden = guardado.oculto;
+    if (guardado.texto) pintarActual(guardado.texto, guardado.muletilla);
+    else { subActual.textContent = ""; subActual.dataset.texto = ""; subActual.classList.remove("parcial"); }
+    guardado = null;
   }
 }
+
+let guardado = null;
 
 function subtitulo(texto, esMuletilla) {
   if (subActual.dataset.texto && subActual.dataset.muletilla !== "1") {
     subPrevio.textContent = subActual.dataset.texto;
     subPrevio.hidden = false;
   }
+  pintarActual(texto, esMuletilla);
+}
+
+function pintarActual(texto, esMuletilla) {
   subActual.dataset.texto = texto;
   subActual.dataset.muletilla = esMuletilla ? "1" : "0";
   subActual.textContent = "";
@@ -172,6 +190,7 @@ iniciarVoz({
     interrumpirSiHaceFalta();
   },
   alParcial: mostrarParcial,
+  alError: (texto) => mostrarAviso("error", texto),
   alTerminar: (t) => {
     escuchando = false;
     pintarEstado();

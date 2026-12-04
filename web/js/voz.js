@@ -1,5 +1,10 @@
 // Reconocimiento de voz de "mantener para hablar" (Espacio o botón).
-export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar }) {
+// Una pulsación lógica = un alEmpezar y un alTerminar(textoTotal) al soltar.
+// Si el navegador corta el reconocedor con la tecla aún presionada, se reinicia
+// en silencio y se sigue acumulando el texto.
+const MAX_REINICIOS = 5;
+
+export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = () => {} }) {
   const API = window.SpeechRecognition || window.webkitSpeechRecognition;
   const desactivar = (texto) => {
     boton.disabled = true;
@@ -11,21 +16,33 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar }) {
     return { activo: false };
   }
 
-  let rec = null;        // reconocedor en curso (hasta su onend)
-  let sostenido = false; // la tecla o el botón siguen presionados
+  let rec = null;          // reconocedor en curso
+  let actual = null;       // pulsación en curso: { acumulado, reinicios, liberada, esperando }
+  let sostenido = false;   // la tecla o el botón siguen presionados
   let viaEspacio = false;
+  let pendiente = false;   // se volvió a presionar mientras terminaba la pulsación anterior
   let bloqueado = false;
 
-  const arrancar = () => {
-    if (rec || !sostenido || bloqueado) return;
-    // Cada reconocedor lleva su propio texto: un onend tardío no pisa al siguiente.
+  const terminar = (p) => {
+    if (actual !== p) return;
+    actual = null;
+    alTerminar(p.acumulado.trim());
+    if (pendiente) {
+      pendiente = false;
+      if (sostenido) iniciar();
+    }
+  };
+
+  const arrancar = (p) => {
     let finales = "";
     let parcial = "";
+    let fatal = false;
     const r = new API();
     rec = r;
     r.lang = "es-MX";
     r.continuous = true;
     r.interimResults = true;
+    const total = () => `${p.acumulado} ${finales} ${parcial}`.replace(/\s+/g, " ").trim();
     r.onresult = (e) => {
       if (rec !== r) return;
       let fin = "";
@@ -37,40 +54,66 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar }) {
       }
       finales = fin;
       parcial = par;
-      alParcial((finales + parcial).trim());
+      alParcial(total());
     };
     r.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return; // se reinicia
+      fatal = true;
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         bloqueado = true;
         desactivar("Sin permiso de micrófono; escribe tu mensaje");
+      } else {
+        alError(`No pude usar el micrófono (error: ${e.error}). Escribe tu mensaje o vuelve a intentar.`);
       }
     };
     r.onend = () => {
       if (rec === r) rec = null;
-      alTerminar((finales + parcial).trim());
-      arrancar(); // si volvió a presionar mientras terminaba el anterior
+      p.acumulado = total();
+      if (p.liberada) { terminar(p); return; }
+      if (!fatal && p.reinicios < MAX_REINICIOS) {
+        p.reinicios++;
+        arrancar(p); // corte del navegador con la tecla presionada: seguir en silencio
+        return;
+      }
+      if (!fatal) alError("El reconocimiento de voz se detuvo; suelta para enviar lo que alcancé a oír.");
+      p.esperando = true; // se entrega al soltar
     };
-    alEmpezar();
     try {
       r.start();
     } catch (e) {
       rec = null;
-      alTerminar("");
+      fatal = true;
+      p.esperando = true;
+      alError("No pude usar el micrófono. Escribe tu mensaje o vuelve a intentar.");
     }
+  };
+
+  const iniciar = () => {
+    if (bloqueado) return;
+    const p = { acumulado: "", reinicios: 0, liberada: false, esperando: false };
+    actual = p;
+    alEmpezar();
+    arrancar(p);
   };
 
   const presionar = (porEspacio) => {
     if (sostenido) return;
     sostenido = true;
     viaEspacio = porEspacio;
-    arrancar();
+    if (actual) { pendiente = true; return; } // espera a que termine la anterior
+    iniciar();
   };
 
   const soltar = () => {
     if (!sostenido) return;
     sostenido = false;
     viaEspacio = false;
+    pendiente = false;
+    const p = actual;
+    if (!p) return;
+    p.liberada = true;
     if (rec) { try { rec.stop(); } catch (e) { /* nada */ } }
+    else if (p.esperando) terminar(p);
   };
 
   const focoQueUsaEspacio = () => {

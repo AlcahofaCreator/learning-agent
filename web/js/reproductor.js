@@ -26,6 +26,11 @@ export class Reproductor {
 
   // Estado de turno limpio (también al reconectar: el servidor pudo reiniciarse).
   reiniciar() {
+    for (const it of this.cola || []) {
+      if (it.tipo === "dibujo") {
+        try { this.aplicar(it.mensaje); } catch (e) { console.error(e); }
+      }
+    }
     this.token = (this.token || 0) + 1;
     clearTimeout(this.vigilante);
     this.vigilante = null;
