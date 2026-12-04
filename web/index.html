@@ -43,16 +43,18 @@
       <span id="aviso-texto"></span>
       <button id="aviso-cerrar" type="button" class="control" aria-label="Cerrar el aviso">Cerrar</button>
     </div>
+    <div class="cuerpo-inferior">
     <div class="subtitulos" aria-live="polite" aria-label="Subtítulos">
       <p id="sub-previo" class="sub-previo" hidden></p>
       <p id="sub-actual" class="sub-actual"></p>
     </div>
-    <div class="entrada">
-      <button id="boton-voz" type="button" class="boton-voz" aria-pressed="false">Mantén presionado para hablar (o Espacio)</button>
+    <div class="controles">
+      <button id="boton-voz" type="button" class="boton-voz" aria-pressed="false">Mantén presionado Espacio para hablar</button>
       <form id="formulario" class="formulario" autocomplete="off">
-        <input id="caja-texto" type="text" placeholder="O escribe aquí tu mensaje" aria-label="Escribe tu mensaje">
-        <button type="submit" class="control">Enviar</button>
+        <input id="caja-texto" type="text" placeholder="…o escribe aquí (fórmulas, respuestas)" aria-label="Escribe tu pregunta o respuesta">
+        <button type="submit" class="control enviar">Enviar</button>
       </form>
+    </div>
     </div>
   </footer>
 </body>

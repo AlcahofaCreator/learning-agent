@@ -31,6 +31,16 @@ function pintarEstado() {
   estadoVoz.className = `estado-voz ${clase}`;
   boton.classList.toggle("activo", escuchando);
   boton.setAttribute("aria-pressed", String(escuchando));
+  if (!boton.disabled) {
+    boton.textContent = escuchando ? "Te escucho… suelta para enviar" : "Mantén presionado Espacio para hablar";
+  }
+  if (escuchando) {
+    subPrevio.textContent = "Tú · el tutor se calló para escucharte";
+    subPrevio.className = "sub-previo escuchando";
+    subPrevio.hidden = false;
+  } else {
+    subPrevio.classList.remove("escuchando");
+  }
 }
 
 function subtitulo(texto, esMuletilla) {
@@ -45,17 +55,28 @@ function subtitulo(texto, esMuletilla) {
     const et = document.createElement("span");
     et.className = "etiqueta-muletilla";
     et.textContent = "muletilla";
-    subActual.append(et, " ");
+    subActual.append(texto, et);
+  } else {
+    subActual.append(texto);
   }
-  subActual.append(texto);
-  subActual.classList.toggle("muletilla", esMuletilla);
+  subActual.classList.remove("parcial");
 }
 
 function mostrarParcial(texto) {
   subActual.dataset.texto = "";
   subActual.dataset.muletilla = "0";
-  subActual.classList.remove("muletilla");
+  subActual.classList.add("parcial");
   subActual.textContent = texto;
+}
+
+function marcarEnviado(texto) {
+  subPrevio.textContent = `Tú: ${texto}`;
+  subPrevio.className = "sub-previo";
+  subPrevio.hidden = false;
+  subActual.dataset.texto = "";
+  subActual.dataset.muletilla = "0";
+  subActual.classList.remove("parcial");
+  subActual.textContent = "";
 }
 
 const reproductor = new Reproductor({
@@ -77,12 +98,9 @@ function agregarEntrada({ quien, texto }) {
 }
 
 function pintarReloj() {
-  if (inicioSesion == null) { reloj.textContent = "00:00"; return; }
+  if (inicioSesion == null) { reloj.textContent = "0 min"; return; }
   const s = Math.max(0, Math.floor(Date.now() / 1000 - inicioSesion));
-  const h = Math.floor(s / 3600);
-  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
-  const ss = String(s % 60).padStart(2, "0");
-  reloj.textContent = h ? `${h}:${m}:${ss}` : `${m}:${ss}`;
+  reloj.textContent = `${Math.floor(s / 60)} min`;
 }
 setInterval(pintarReloj, 1000);
 
@@ -138,8 +156,12 @@ formulario.addEventListener("submit", (e) => {
   const texto = caja.value.trim();
   if (!texto) return;
   interrumpirSiHaceFalta();
-  enviar({ tipo: "mensaje", texto, origen: "texto" });
-  caja.value = "";
+  if (enviar({ tipo: "mensaje", texto, origen: "texto" })) {
+    caja.value = "";
+    marcarEnviado(texto);
+  } else {
+    mostrarAviso("error", "Sin conexión con el tutor; reintentando… Tu mensaje sigue en la caja de texto.");
+  }
 });
 
 iniciarVoz({
@@ -153,7 +175,9 @@ iniciarVoz({
   alTerminar: (t) => {
     escuchando = false;
     pintarEstado();
-    if (t.trim()) enviar({ tipo: "mensaje", texto: t, origen: "voz" });
+    if (!t.trim()) return;
+    if (enviar({ tipo: "mensaje", texto: t, origen: "voz" })) marcarEnviado(t);
+    else mostrarAviso("error", `Sin conexión con el tutor; reintentando… No se envió: «${t}»`);
   },
 });
 
@@ -165,6 +189,7 @@ function cuandoListo(fn) {
 
 cuandoListo(() => {
   conexion = conectar(alMensaje, (ok) => {
+    if (ok) reproductor.reiniciar(); // el servidor pudo reiniciarse: turnos desde cero
     estadoConexion.textContent = ok ? "Conectado" : "Reconectando…";
     estadoConexion.classList.toggle("conectado", ok);
     estadoConexion.classList.toggle("desconectado", !ok);

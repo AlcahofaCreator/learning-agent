@@ -1,19 +1,44 @@
 // Cola de reproducción: frases (audio o speechSynthesis), dibujos sincronizados
 // con el final de la frase anterior y muletillas.
+const VIGILANCIA = {
+  vozPorCaracter: 90,     // ms por carácter para una frase hablada
+  vozBase: 3000,          // ms de margen para la voz del navegador
+  audioMargen: 5000,      // ms extra sobre la duración conocida del audio
+  audioSinDuracion: 30000, // ms si aún no se conoce la duración
+  audioAtorado: 8000,     // ms sin avanzar tras "stalled" antes de usar la voz del navegador
+};
+
+function liberarAudio(a) {
+  if (!a) return;
+  a.onended = a.onerror = a.onabort = a.onstalled = a.onloadedmetadata = a.ontimeupdate = null;
+  try { a.pause(); } catch (e) { /* nada */ }
+  try { a.removeAttribute?.("src"); a.load?.(); } catch (e) { /* nada */ }
+}
+
 export class Reproductor {
-  constructor({ aplicar, alEstado = () => {}, alFrase = () => {} }) {
+  constructor({ aplicar, alEstado = () => {}, alFrase = () => {}, vigilancia = {} }) {
     this.aplicar = aplicar;
     this.alEstado = alEstado;
     this.alFrase = alFrase;
+    this.vig = { ...VIGILANCIA, ...vigilancia };
+    this.reiniciar();
+  }
+
+  // Estado de turno limpio (también al reconectar: el servidor pudo reiniciarse).
+  reiniciar() {
+    this.token = (this.token || 0) + 1;
+    clearTimeout(this.vigilante);
+    this.vigilante = null;
+    liberarAudio(this.audio);
+    this.audio = null;
+    try { globalThis.speechSynthesis?.cancel(); } catch (e) { /* nada */ }
     this.turno = 0;
     this.cola = [];
-    this.sonando = null;      // item que suena ahora
-    this.token = 0;           // invalida callbacks viejos tras interrumpir
-    this.audio = null;
+    this.sonando = null;
     this.ultimaFrase = null;
     this.interrumpido = false;
     this.finDeTurno = true;
-    this.estado = "listo";
+    this._estado("listo");
   }
 
   _estado(nuevo) {
@@ -24,8 +49,9 @@ export class Reproductor {
   }
 
   recibir(msg) {
-    if (typeof msg.turno === "number" && msg.turno < this.turno) return; // turno viejo
     if (msg.tipo === "turno_inicio") {
+      // Un turno menor que el actual significa que el servidor se reinició.
+      if (msg.turno < this.turno) this.reiniciar();
       this.turno = msg.turno;
       this.interrumpido = false;
       this.finDeTurno = false;
@@ -33,6 +59,7 @@ export class Reproductor {
       if (!this.sonando) this._estado("pensando");
       return;
     }
+    if (typeof msg.turno === "number" && msg.turno < this.turno) return; // turno viejo
     if (this.interrumpido && msg.turno <= this.turno) return; // rezagados tras interrumpir
     if (typeof msg.turno === "number" && msg.turno > this.turno) {
       this.turno = msg.turno;
@@ -79,15 +106,27 @@ export class Reproductor {
     this._estado("hablando");
     this.alFrase(it.texto, esMuletilla);
     let hecho = false;
+    let hablado = false;
+    const vigilar = (ms, accion) => {
+      clearTimeout(this.vigilante);
+      this.vigilante = setTimeout(accion, ms);
+    };
     const fin = () => {
       if (hecho || token !== this.token) return;
       hecho = true;
+      clearTimeout(this.vigilante);
+      this.vigilante = null;
+      liberarAudio(this.audio);
       this.audio = null;
       this.sonando = null;
+      clearTimeout(this._atorado);
       this._avanzar();
     };
     const hablar = () => {
-      if (hecho || token !== this.token) return;
+      if (hablado || hecho || token !== this.token) return;
+      hablado = true;
+      liberarAudio(this.audio);
+      this.audio = null;
       const ss = globalThis.speechSynthesis;
       if (esMuletilla || !ss || typeof SpeechSynthesisUtterance === "undefined") {
         fin();
@@ -101,7 +140,12 @@ export class Reproductor {
         if (voz) u.voice = voz;
         u.onend = fin;
         u.onerror = fin;
+        ss.cancel(); // limpia una cola atorada; nada nuestro está hablando
         ss.speak(u);
+        vigilar(it.texto.length * this.vig.vozPorCaracter + this.vig.vozBase, () => {
+          try { ss.cancel(); } catch (e) { /* nada */ }
+          fin();
+        });
       } catch (e) {
         console.error(e);
         fin();
@@ -113,6 +157,20 @@ export class Reproductor {
         this.audio = a;
         a.onended = fin;
         a.onerror = hablar;
+        a.onabort = hablar;
+        a.onloadedmetadata = () => {
+          if (isFinite(a.duration) && a.duration > 0) {
+            vigilar(a.duration * 1000 + this.vig.audioMargen, fin);
+          }
+        };
+        a.ontimeupdate = () => {
+          if (this._atorado) { clearTimeout(this._atorado); this._atorado = null; }
+        };
+        a.onstalled = () => {
+          clearTimeout(this._atorado);
+          this._atorado = setTimeout(hablar, this.vig.audioAtorado);
+        };
+        vigilar(this.vig.audioSinDuracion, fin);
         const p = a.play();
         if (p && p.catch) p.catch(hablar);
       } catch (e) {
@@ -126,12 +184,11 @@ export class Reproductor {
   // Corta todo, aplica ya los dibujos pendientes y devuelve la última frase dicha.
   interrumpir() {
     this.token++;
-    if (this.audio) {
-      this.audio.onended = null;
-      this.audio.onerror = null;
-      try { this.audio.pause(); } catch (e) { /* nada */ }
-      this.audio = null;
-    }
+    clearTimeout(this.vigilante);
+    this.vigilante = null;
+    clearTimeout(this._atorado);
+    liberarAudio(this.audio);
+    this.audio = null;
     try { globalThis.speechSynthesis?.cancel(); } catch (e) { /* nada */ }
     const pendientes = this.cola;
     this.cola = [];
