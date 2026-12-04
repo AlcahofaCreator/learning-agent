@@ -121,6 +121,16 @@ def test_comando_y_entorno(monkeypatch):
     assert c[c.index("--mcp-config") + 1] == "m.json" and c[c.index("--model") + 1] == "sonnet"
 
 
+def test_busqueda_de_herramientas_apagada_y_esfuerzo_opcional(monkeypatch):
+    monkeypatch.delenv("ENABLE_TOOL_SEARCH", raising=False)
+    assert entorno_sin_api_key()["ENABLE_TOOL_SEARCH"] == "false"
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "auto")
+    assert entorno_sin_api_key()["ENABLE_TOOL_SEARCH"] == "auto"
+    assert "--effort" not in comando_claude(Config(), Path("m.json"))
+    c = comando_claude(Config(esfuerzo="low"), Path("m.json"))
+    assert c[c.index("--effort") + 1] == "low"
+
+
 def test_comando_configurado_se_usa(monkeypatch):
     c = comando_claude(Config(comando_claude=["py", "falso.py"]), Path("m.json"))
     assert c == ["py", "falso.py"]

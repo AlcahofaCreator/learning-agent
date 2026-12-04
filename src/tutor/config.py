@@ -18,6 +18,7 @@ class Config:
     voz: str = "es-MX-DaliaNeural"
     velocidad: str = "+0%"
     modelo: str = "sonnet"
+    esfuerzo: str | None = None  # --effort de Claude Code (low, medium, high…); None = el de siempre
     comando_claude: list[str] | None = None
     carpeta_sesion: Path = RAIZ_REPO / "sesion"
 
@@ -32,5 +33,6 @@ def cargar_config() -> Config:
         voz=os.environ.get("TUTOR_VOZ", "es-MX-DaliaNeural"),
         velocidad=os.environ.get("TUTOR_VELOCIDAD", "+0%"),
         modelo=os.environ.get("TUTOR_MODELO", "sonnet"),
+        esfuerzo=os.environ.get("TUTOR_ESFUERZO") or None,
         comando_claude=shlex.split(comando, posix=False) if comando else None,
     )

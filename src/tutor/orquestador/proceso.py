@@ -26,7 +26,7 @@ def comando_claude(config: Config, mcp_config: Path) -> list[str]:
     if config.comando_claude:
         return list(config.comando_claude)
     exe = shutil.which("claude") or "claude"
-    return [
+    comando = [
         exe, "-p",
         "--input-format", "stream-json",
         "--output-format", "stream-json",
@@ -38,12 +38,18 @@ def comando_claude(config: Config, mcp_config: Path) -> list[str]:
         "--mcp-config", str(mcp_config),
         "--allowedTools", "Task",
     ]
+    if config.esfuerzo:
+        comando += ["--effort", config.esfuerzo]
+    return comando
 
 
 def entorno_sin_api_key() -> dict[str, str]:
     env = dict(os.environ)
     for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
         env.pop(k, None)
+    # Las herramientas del pizarrón se cargan desde el inicio: sin el viaje extra de
+    # ToolSearch antes de cada dibujo (se puede sobreescribir desde el entorno).
+    env.setdefault("ENABLE_TOOL_SEARCH", "false")
     return env
 
 
