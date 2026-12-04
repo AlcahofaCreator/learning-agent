@@ -69,6 +69,31 @@ def test_sustituciones_del_usuario(tmp_path):
     assert p("nu") == "niu"  # el resto del diccionario sigue
 
 
+def test_claves_del_usuario_con_acentos_ene_digitos_y_guiones(tmp_path):
+    ruta = tmp_path / "pronunciaciones.json"
+    ruta.write_text(
+        json.dumps({"año": "anio", "Ñandú": "nandu", "r2": "erre dos", "p-valor": "pe valor", "x²": "equis cuadrada"}),
+        encoding="utf-8",
+    )
+    p = Pronunciador.desde_archivo(ruta)
+    assert p("los años y el año") == "los años y el anio"
+    assert p("el ÑANDÚ corre") == "el nandu corre"
+    assert p("r2 y r22") == "erre dos y r22"
+    assert p("el p-valor y el p-valores") == "el pe valor y el p-valores"
+    assert p("x² y ax²") == "equis cuadrada y ax al cuadrado"
+
+
+def test_clave_de_solo_signos_del_usuario():
+    p = Pronunciador({"%": "por ciento"})
+    assert p("10% de 5") == "10 por ciento de 5"
+
+
+def test_espacios_solo_alrededor_de_lo_sustituido():
+    assert pronunciar("x²,  y   z") == "x al cuadrado,  y   z"
+    assert pronunciar("(x²)") == "(x al cuadrado)"
+    assert pronunciar("x²³") == "x al cuadrado al cubo"
+
+
 def test_archivo_inexistente_usa_el_diccionario_base(tmp_path):
     p = Pronunciador.desde_archivo(tmp_path / "nada.json")
     assert p("mu") == "miu"

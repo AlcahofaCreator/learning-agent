@@ -41,3 +41,19 @@ async def test_motor_caido_no_rompe(tmp_path):
     m = Muletillas(tmp_path, MotorContador(falla=True), "voz")
     await m.preparar()
     assert m.elegir("arranque") is None
+
+
+async def test_muletillas_se_pronuncian_y_el_cache_depende_de_lo_hablado(tmp_path):
+    class Motor:
+        def __init__(self):
+            self.textos = []
+
+        async def sintetizar(self, texto):
+            self.textos.append(texto)
+            return b"mp3"
+
+    m1, m2 = Motor(), Motor()
+    await Muletillas(tmp_path, m1, "v", lambda t: t.replace("Ahorita", "AHORITA")).preparar()
+    assert "AHORITA lo saco." in m1.textos
+    await Muletillas(tmp_path, m2, "v").preparar()  # otra pronunciación: solo se regenera lo que cambió
+    assert m2.textos == ["Ahorita lo saco."]

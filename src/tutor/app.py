@@ -62,10 +62,11 @@ def crear_app(
     hub = hub or PizarronHub()
     config = config or cargar_config()
     motor = motor_tts or EdgeTTS(config.voz, config.velocidad)
-    voz = Voz(motor, pronunciador=Pronunciador.desde_archivo(config.datos / "pronunciaciones.json"))
+    pronunciador = Pronunciador.desde_archivo(config.datos / "pronunciaciones.json")
+    voz = Voz(motor, pronunciador=pronunciador)
     carpeta_muletillas = config.datos / "cache" / "muletillas"
     carpeta_muletillas.mkdir(parents=True, exist_ok=True)
-    muletillas = Muletillas(carpeta_muletillas, motor, config.voz)
+    muletillas = Muletillas(carpeta_muletillas, motor, config.voz, pronunciador)
     almacen = AlmacenAudio()
     hub_voz = HubDeVoz(hub)
     mcp = crear_mcp(hub)

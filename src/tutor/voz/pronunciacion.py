@@ -15,8 +15,8 @@ from pathlib import Path
 
 registro = logging.getLogger(__name__)
 
-# Claves de solo letras ASCII: palabra completa, sin distinguir mayúsculas.
-# Las demás (letras griegas, símbolos): en cualquier lugar, distinguiendo mayúsculas (Σ ≠ σ).
+# `BASE` mezcla nombres en escritura latina (palabra completa, sin distinguir mayúsculas) con letras
+# griegas Unicode y símbolos (en cualquier lugar, distinguiendo mayúsculas: Σ ≠ σ).
 BASE: dict[str, str] = {
     # nombres en escritura latina
     "alpha": "alfa", "theta": "teta", "mu": "miu", "nu": "niu", "xi": "csi", "rho": "ro",
@@ -33,23 +33,52 @@ BASE: dict[str, str] = {
     "×": "por", "÷": "entre",
 }
 
-_ES_PALABRA = re.compile(r"[A-Za-z]+")
+_ASCII = re.compile(r"[A-Za-z]+")
+_PALABRA = re.compile(r"\w+")
+_TIENE_PALABRA = re.compile(r"\w")
 
 
 class Pronunciador:
-    """Aplica el diccionario base más las sustituciones del usuario con una sola regex."""
+    """Aplica el diccionario base más las sustituciones del usuario con una sola regex.
+
+    Claves del diccionario base: solo letras ASCII = palabra completa; el resto (griegas, signos)
+    = en cualquier lugar. Claves del usuario: si son solo caracteres de palabra (acentos, ñ, dígitos)
+    = palabra completa; si mezclan ("x²", "p-valor") = límite de palabra solo en los extremos que
+    son de palabra; si no tienen ninguno (signos) = en cualquier lugar. Todo lo de palabra ignora
+    mayúsculas.
+    """
 
     def __init__(self, sustituciones: dict[str, str] | None = None) -> None:
-        tabla = dict(BASE)
-        for clave, valor in (sustituciones or {}).items():
-            if isinstance(clave, str) and clave and isinstance(valor, str):
-                tabla[clave.lower() if _ES_PALABRA.fullmatch(clave) else clave] = valor
-        self._palabras = {k: v for k, v in tabla.items() if _ES_PALABRA.fullmatch(k)}
-        self._simbolos = {k: v for k, v in tabla.items() if k not in self._palabras}
+        usuario = {
+            k: v for k, v in (sustituciones or {}).items() if isinstance(k, str) and k and isinstance(v, str)
+        }
+        # lo del usuario manda: quita del base la misma clave (sin distinguir mayúsculas si es palabra)
+        minusculas = {k.lower() for k in usuario}
+        base = {
+            k: v for k, v in BASE.items()
+            if k not in usuario and not (_ASCII.fullmatch(k) and k.lower() in minusculas)
+        }
+        self._palabras: dict[str, str] = {}
+        self._simbolos: dict[str, str] = {}
+        for k, v in base.items():
+            if _ASCII.fullmatch(k):
+                self._palabras[k] = v
+            else:
+                self._simbolos[k] = v
+        for k, v in usuario.items():
+            if _TIENE_PALABRA.search(k):
+                self._palabras[k.lower()] = v
+            else:
+                self._simbolos[k] = v
         partes = []
         if self._palabras:
             claves = sorted(self._palabras, key=len, reverse=True)
-            partes.append(r"(?<!\w)(?i:(?P<palabra>" + "|".join(map(re.escape, claves)) + r"))(?!\w)")
+            alternativas = []
+            for k in claves:
+                antes = r"(?<!\w)" if _TIENE_PALABRA.match(k[0]) else ""
+                despues = r"(?!\w)" if _TIENE_PALABRA.match(k[-1]) else ""
+                alternativas.append(antes + re.escape(k) + despues)
+            partes.append(r"(?i:(?P<palabra>" + "|".join(alternativas) + r"))")
         if self._simbolos:
             claves = sorted(self._simbolos, key=len, reverse=True)
             partes.append(r"(?P<simbolo>" + "|".join(map(re.escape, claves)) + r")")
@@ -76,22 +105,21 @@ class Pronunciador:
     def pronunciar(self, texto: str) -> str:
         if self._regex is None or not texto:
             return texto
-        hubo_simbolo = False
+        fin_con_espacio = -1  # dónde terminó el último signo sustituido que dejó un espacio a la derecha
 
         def sustituir(m: re.Match) -> str:
-            nonlocal hubo_simbolo
+            nonlocal fin_con_espacio
             if m.group("palabra") is not None:
                 return self._palabras[m.group("palabra").lower()]
-            hubo_simbolo = True
-            return f" {self._simbolos[m.group('simbolo')]} "
+            # los signos se pegan al texto vecino: se les da espacio solo donde hace falta
+            antes = m.string[m.start() - 1] if m.start() > 0 else " "
+            despues = m.string[m.end()] if m.end() < len(m.string) else " "
+            izq = "" if antes.isspace() or antes in "([¿¡" or fin_con_espacio == m.start() else " "
+            der = "" if despues.isspace() or despues in ".,;:!?)]" else " "
+            fin_con_espacio = m.end() if der else -1
+            return izq + self._simbolos[m.group("simbolo")] + der
 
-        resultado = self._regex.sub(sustituir, texto)
-        if hubo_simbolo:
-            resultado = re.sub(r" {2,}", " ", resultado)
-            resultado = re.sub(r" +([.,;:!?)\]])", r"\1", resultado)
-            resultado = re.sub(r"([(\[¿¡]) +", r"\1", resultado)
-            resultado = resultado.strip()
-        return resultado
+        return self._regex.sub(sustituir, texto)
 
 
 _BASE = Pronunciador()

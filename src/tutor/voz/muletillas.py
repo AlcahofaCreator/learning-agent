@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import random
+from collections.abc import Callable
 from pathlib import Path
 
+from .pronunciacion import pronunciar
 from .tts import MotorTTS
 
 registro = logging.getLogger(__name__)
@@ -30,15 +32,19 @@ CATALOGO: dict[str, list[str]] = {
 
 
 class Muletillas:
-    def __init__(self, carpeta: Path, motor: MotorTTS, voz_id: str) -> None:
+    def __init__(
+        self, carpeta: Path, motor: MotorTTS, voz_id: str, pronunciador: Callable[[str], str] | None = None
+    ) -> None:
         self.carpeta = carpeta
         self.motor = motor
         self.voz_id = voz_id
+        self.pronunciar = pronunciador or pronunciar
         self._listas: dict[str, list[dict]] = {}
         self._ultima: dict[str, str] = {}
 
-    def _archivo(self, texto: str) -> str:
-        return hashlib.sha1((self.voz_id + texto).encode("utf-8")).hexdigest()[:12] + ".mp3"
+    def _archivo(self, hablado: str) -> str:
+        """El nombre depende de lo que suena: si cambia la pronunciación, se regenera el mp3."""
+        return hashlib.sha1((self.voz_id + hablado).encode("utf-8")).hexdigest()[:12] + ".mp3"
 
     async def preparar(self) -> None:
         """Genera las muletillas que falten; si el motor falla, se deshabilita esa frase."""
@@ -46,11 +52,12 @@ class Muletillas:
         for situacion, frases in CATALOGO.items():
             listas = []
             for texto in frases:
-                nombre = self._archivo(texto)
+                hablado = self.pronunciar(texto)
+                nombre = self._archivo(hablado)
                 ruta = self.carpeta / nombre
                 if not ruta.exists():
                     try:
-                        audio = await self.motor.sintetizar(texto)
+                        audio = await self.motor.sintetizar(hablado)
                         temporal = ruta.with_suffix(".tmp")
                         temporal.write_bytes(audio)
                         temporal.replace(ruta)
