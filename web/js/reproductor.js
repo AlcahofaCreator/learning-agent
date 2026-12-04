@@ -149,7 +149,7 @@ export class Reproductor {
         return;
       }
       try {
-        const u = new SpeechSynthesisUtterance(it.texto);
+        const u = new SpeechSynthesisUtterance(it.voz ?? it.texto);
         u.lang = "es-MX";
         const voz = (ss.getVoices?.() || []).find(
           (v) => v.lang && v.lang.replace("_", "-").toLowerCase() === "es-mx");

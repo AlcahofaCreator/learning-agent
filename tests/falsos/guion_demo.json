@@ -15,5 +15,9 @@
   ],
   [
     {"eco": true}
+  ],
+  [
+    {"texto": "La media es mu, la desviación es sigma, y la varianza es sigma al cuadrado. Con lambda igual a dos, la probabilidad es aproximadamente cero punto trece; y ji cuadrada con nu grados de libertad.", "trozos": 8},
+    {"texto": "Si μ = 0 y σ = 1, entonces P(|Z| ≤ 1) ≈ 0.68.", "trozos": 3}
   ]
 ]

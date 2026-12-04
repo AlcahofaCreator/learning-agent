@@ -12,6 +12,8 @@ from typing import Protocol
 
 import edge_tts
 
+from .pronunciacion import pronunciar
+
 registro = logging.getLogger(__name__)
 
 
@@ -74,8 +76,11 @@ class EdgeTTS:
 class Voz:
     """Envuelve un motor; tras `max_fallos` fallos seguidos pasa al navegador."""
 
-    def __init__(self, motor: MotorTTS, max_fallos: int = 3) -> None:
+    def __init__(
+        self, motor: MotorTTS, max_fallos: int = 3, pronunciador: Callable[[str], str] | None = None
+    ) -> None:
         self.motor = motor
+        self.pronunciar = pronunciador or pronunciar
         self.max_fallos = max_fallos
         self.usando_navegador = False
         self.on_cambio_a_navegador: Callable[[], Awaitable[None]] | None = None
@@ -86,7 +91,7 @@ class Voz:
         if self.usando_navegador or not texto.strip():
             return None
         try:
-            audio = await self.motor.sintetizar(texto)
+            audio = await self.motor.sintetizar(self.pronunciar(texto))
         except Exception:
             self._fallos += 1
             registro.warning(

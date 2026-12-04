@@ -172,7 +172,11 @@ class FilaTurno:
             registro.warning("Falló la voz de una frase; se manda sin audio", exc_info=True)
             audio = None
         url = f"/audio/{self._almacen.guardar(audio)}" if audio else None
-        await self._enviar({"tipo": "frase", "turno": self.turno, "texto": item.texto, "audio": url})
+        mensaje = {"tipo": "frase", "turno": self.turno, "texto": item.texto, "audio": url}
+        pronunciado = self._voz.pronunciar(item.texto)  # solo para la voz del navegador; el subtítulo sigue igual
+        if pronunciado != item.texto:
+            mensaje["voz"] = pronunciado
+        await self._enviar(mensaje)
         item.enviado = True
         ahora = time.monotonic()
         if self.t_primera_frase is None:

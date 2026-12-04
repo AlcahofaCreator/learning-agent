@@ -20,6 +20,7 @@ from .orquestador.fila import HubDeVoz
 from .orquestador.proceso import ProcesoClaude, comando_claude
 from .pizarron.hub import PizarronHub
 from .voz.muletillas import Muletillas
+from .voz.pronunciacion import Pronunciador
 from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
 
 
@@ -61,7 +62,7 @@ def crear_app(
     hub = hub or PizarronHub()
     config = config or cargar_config()
     motor = motor_tts or EdgeTTS(config.voz, config.velocidad)
-    voz = Voz(motor)
+    voz = Voz(motor, pronunciador=Pronunciador.desde_archivo(config.datos / "pronunciaciones.json"))
     carpeta_muletillas = config.datos / "cache" / "muletillas"
     carpeta_muletillas.mkdir(parents=True, exist_ok=True)
     muletillas = Muletillas(carpeta_muletillas, motor, config.voz)
