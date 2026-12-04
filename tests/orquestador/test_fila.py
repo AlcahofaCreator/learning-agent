@@ -2,6 +2,7 @@ import asyncio
 import gc
 import warnings
 
+
 from fastapi.testclient import TestClient
 
 from tutor.app import crear_app
@@ -30,16 +31,18 @@ class VozQueExplota(Voz):
         raise RuntimeError("falla inesperada")
 
 
-def montar(retardos=(), espera=2.0, voz=None):
+def montar(retardos=(), espera=2.0, voz=None, espera_tts=10.0, enviar_falla=False):
     enviados, otros = [], []
 
     async def enviar(m):
+        if enviar_falla:
+            raise RuntimeError("socket muerto")
         enviados.append(m)
 
     async def difundir_otros(m):
         otros.append(m)
 
-    fila = FilaTurno(1, voz or Voz(MotorRetardado(retardos)), AlmacenAudio(), enviar, difundir_otros, espera)
+    fila = FilaTurno(1, voz or Voz(MotorRetardado(retardos)), AlmacenAudio(), enviar, difundir_otros, espera, espera_tts)
     hub_voz = HubDeVoz(PizarronHub())
     hub_voz.fila = fila
     return fila, hub_voz, enviados, otros
@@ -56,7 +59,7 @@ def test_dibujos_conocidos():
 async def test_orden_frase_dibujo_frase():
     fila, hub_voz, enviados, otros = montar([0.2, 0.0])
     fila.agregar_frase("Uno.")
-    fila.herramienta_vista()
+    fila.herramienta_vista("t1")
     await hub_voz.poner(formula())
     fila.agregar_frase("Dos.")
     await fila.cerrar()
@@ -73,7 +76,7 @@ async def test_mcp_espera_al_tool_use():
     await asyncio.sleep(0.05)
     assert not t.done()
     fila.agregar_frase("Antes.")
-    fila.herramienta_vista()
+    fila.herramienta_vista("t1")
     await t
     await fila.cerrar()
     assert [m["tipo"] for m in enviados] == ["frase", "dibujo"]
@@ -89,14 +92,18 @@ async def test_sin_tool_use_no_se_atora():
 async def test_interrumpir_devuelve_dibujos_pendientes():
     fila, hub_voz, enviados, otros = montar([5.0])
     fila.agregar_frase("Lenta.")
-    fila.herramienta_vista()
+    fila.herramienta_vista("t1")
     await hub_voz.poner(formula())
-    pendientes = await fila.interrumpir()
-    assert [m["tipo"] for m in pendientes] == ["elemento"]
-    assert enviados == [] and otros == [] and not fila.activa
-    await asyncio.sleep(0.05)
-    assert enviados == []
-    gc.collect()
+    with warnings.catch_warnings(record=True) as avisos:
+        warnings.simplefilter("always")
+        pendientes = await fila.interrumpir()
+        assert [m["tipo"] for m in pendientes] == ["elemento"]
+        assert enviados == [] and otros == [] and not fila.activa
+        await asyncio.sleep(0.05)
+        assert enviados == []
+        del fila, hub_voz
+        gc.collect()
+    assert [str(a.message) for a in avisos] == []
 
 
 async def test_tts_que_explota_manda_frase_sin_audio():
@@ -123,6 +130,64 @@ async def test_sin_fila_difunde_al_instante():
     await fila.cerrar()
     await hv.poner(formula())
     assert enviados == [] and hv.hub.snapshot()["elementos"][0]["id"] == "f"
+
+ 
+
+class MotorColgado:
+    async def sintetizar(self, texto):
+        await asyncio.Event().wait()
+
+
+async def test_tts_colgado_se_manda_sin_audio():
+    fila, _, enviados, _ = montar(voz=Voz(MotorColgado()), espera_tts=0.1)
+    fila.agregar_frase("Hola.")
+    await asyncio.wait_for(fila.cerrar(), 2)
+    assert enviados[0]["tipo"] == "frase" and enviados[0]["audio"] is None
+
+
+async def test_dibujo_sin_llamada_no_desfasa_al_siguiente():
+    fila, hub_voz, enviados, _ = montar(espera=1.0)
+    fila.herramienta_vista("a")  # su llamada MCP nunca llega al hub
+    fila.herramienta_terminada("a")
+    t = asyncio.create_task(hub_voz.poner(formula()))
+    await asyncio.sleep(0.05)
+    assert not t.done()  # espera su propio tool_use
+    fila.agregar_frase("Antes.")
+    fila.herramienta_vista("b")
+    await t
+    await fila.cerrar()
+    assert [m["tipo"] for m in enviados] == ["frase", "dibujo"]
+
+
+async def test_timeout_no_deja_estado():
+    fila, hub_voz, enviados, _ = montar(espera=0.05)
+    await hub_voz.poner(formula())  # vence la espera, no consume nada
+    t = asyncio.create_task(hub_voz.poner(ElementoFormula(id="g", latex="y")))
+    await asyncio.sleep(0.01)
+    assert not t.done()  # sigue esperando su tool_use, no pasa de largo por estado viejo
+    fila.herramienta_vista("x")
+    await t
+    await fila.cerrar()
+    assert [m["mensaje"]["elemento"]["id"] for m in enviados] == ["f", "g"]
+
+
+async def test_dos_dibujos_en_orden_de_tool_use():
+    fila, hub_voz, enviados, _ = montar()
+    fila.agregar_frase("Uno.")
+    fila.herramienta_vista("a")
+    await hub_voz.poner(formula())
+    fila.agregar_frase("Dos.")
+    fila.herramienta_vista("b")
+    await hub_voz.poner(ElementoFormula(id="g", latex="y"))
+    await fila.cerrar()
+    assert [m["tipo"] for m in enviados] == ["frase", "dibujo", "frase", "dibujo"]
+
+
+async def test_enviar_que_falla_aun_difunde_a_otras_pestanas():
+    fila, hub_voz, _, otros = montar(espera=0.05, enviar_falla=True)
+    await hub_voz.poner(formula())
+    await asyncio.wait_for(fila.cerrar(), 2)
+    assert [m["tipo"] for m in otros] == ["elemento"]
 
 
 def test_rutas_mcp_voz_y_audio():

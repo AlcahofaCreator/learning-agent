@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -32,7 +33,11 @@ class _Item:
 
 
 class FilaTurno:
-    """Un turno: frases y dibujos salen hacia la pestaña activa en el orden en que llegaron."""
+    """Un turno: frases y dibujos salen hacia la pestaña activa en el orden en que llegaron.
+
+    Cada llamada MCP de dibujo se empareja con el `tool_use` pendiente más antiguo; si Claude
+    lanza llamadas en paralelo, el orden entre esos dibujos puede intercambiarse (aceptado).
+    """
 
     def __init__(
         self,
@@ -42,6 +47,7 @@ class FilaTurno:
         enviar: Callable[[dict], Awaitable[None]],
         difundir_otros: Callable[[dict], Awaitable[None]],
         espera_emparejar: float = 2.0,
+        espera_tts: float = 10.0,
     ) -> None:
         self.turno = turno
         self.activa = True
@@ -53,10 +59,10 @@ class FilaTurno:
         self._enviar = enviar
         self._difundir_otros = difundir_otros
         self._espera = espera_emparejar
+        self._espera_tts = espera_tts
         self._items: list[_Item] = []
         self._cola: asyncio.Queue[_Item | None] = asyncio.Queue()
-        self._vistas = 0
-        self._llegadas = 0
+        self._pendientes: deque[str] = deque()  # tool_use de dibujo vistos y sin llamada MCP
         self._cambio = asyncio.Event()
         self._emisor = asyncio.create_task(self._emitir())
 
@@ -75,28 +81,35 @@ class FilaTurno:
         self._items.append(item)
         self._cola.put_nowait(item)
 
-    def herramienta_vista(self) -> None:
+    def herramienta_vista(self, tool_use_id: str) -> None:
         """El orquestador vio un `tool_use` de dibujo: ya están en la fila las frases previas."""
-        self._vistas += 1
+        self._pendientes.append(tool_use_id)
         self._cambio.set()
 
+    def herramienta_terminada(self, tool_use_id: str) -> None:
+        """Llegó su `tool_result`; si ninguna llamada MCP lo tomó, esa llamada nunca llegó al hub."""
+        try:
+            self._pendientes.remove(tool_use_id)
+        except ValueError:
+            pass
+
     async def esperar_turno_de_dibujo(self) -> None:
-        mio = self._llegadas
-        self._llegadas += 1
+        """Toma el `tool_use` pendiente más antiguo; si no hay, espera a que llegue (con tope)."""
         limite = time.monotonic() + self._espera
-        while self._vistas <= mio and self.activa:
+        while self.activa:
+            if self._pendientes:
+                self._pendientes.popleft()
+                return
             restante = limite - time.monotonic()
             if restante <= 0:
-                registro.warning("No llegó el tool_use que acompaña al dibujo; se dibuja de todos modos")
-                return
+                break
             self._cambio.clear()
-            if self._vistas > mio:
-                return
             try:
                 await asyncio.wait_for(self._cambio.wait(), restante)
             except TimeoutError:
-                registro.warning("No llegó el tool_use que acompaña al dibujo; se dibuja de todos modos")
-                return
+                break
+        if self.activa:
+            registro.warning("No llegó el tool_use que acompaña al dibujo; se dibuja de todos modos")
 
     # --- cierre --------------------------------------------------------------
     async def cerrar(self) -> None:
@@ -124,17 +137,29 @@ class FilaTurno:
                 if item.tipo == "frase":
                     await self._emitir_frase(item)
                 else:
-                    await self._enviar({"tipo": "dibujo", "turno": self.turno, "mensaje": item.mensaje})
-                    item.enviado = True
-                    await self._difundir_otros(item.mensaje)
+                    await self._emitir_dibujo(item)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 registro.warning("No se pudo enviar un elemento del turno", exc_info=True)
 
+    async def _emitir_dibujo(self, item: _Item) -> None:
+        # Primero las demás pestañas; tras eso el dibujo cuenta como enviado (no se repite al interrumpir).
+        await self._difundir_otros(item.mensaje)
+        item.enviado = True
+        try:
+            await self._enviar({"tipo": "dibujo", "turno": self.turno, "mensaje": item.mensaje})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            registro.warning("No se pudo enviar el dibujo a la pestaña activa", exc_info=True)
+
     async def _emitir_frase(self, item: _Item) -> None:
         try:
-            audio = await item.tts
+            audio = await asyncio.wait_for(item.tts, self._espera_tts)
+        except TimeoutError:
+            registro.warning("La voz tardó demasiado; la frase se manda sin audio")
+            audio = None
         except asyncio.CancelledError:
             raise
         except Exception:
