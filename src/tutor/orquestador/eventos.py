@@ -23,7 +23,14 @@ class HerramientaInicio:
 
 @dataclass(frozen=True)
 class HerramientaResultado:
+    """`tool_use_id` es el primero; `ids`, todos los `tool_result` del mensaje (llamadas en paralelo)."""
+
     tool_use_id: str
+    ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.ids:
+            object.__setattr__(self, "ids", (self.tool_use_id,))
 
 
 @dataclass(frozen=True)
@@ -58,7 +65,7 @@ def interpretar(linea: str) -> Evento | None:
     """Devuelve el evento de una línea, o None si es ignorable o no es JSON válido.
 
     Nunca lanza por formas inesperadas. Un mensaje `user` con varios `tool_result`
-    devuelve solo el primero (basta para saber que una herramienta terminó).
+    (herramientas en paralelo) da un solo HerramientaResultado con todos los ids.
     Las líneas de subagentes (`parent_tool_use_id` no nulo) no producen
     TextoDelta, HerramientaInicio ni HerramientaResultado.
     """
@@ -93,9 +100,13 @@ def interpretar(linea: str) -> Evento | None:
             return None
         contenido = _obj(msg.get("message")).get("content")
         if isinstance(contenido, list):
-            for bloque in contenido:
-                if isinstance(bloque, dict) and bloque.get("type") == "tool_result":
-                    return HerramientaResultado(bloque.get("tool_use_id", ""))
+            ids = tuple(
+                str(bloque.get("tool_use_id", ""))
+                for bloque in contenido
+                if isinstance(bloque, dict) and bloque.get("type") == "tool_result"
+            )
+            if ids:
+                return HerramientaResultado(ids[0], ids)
         return None
 
     if tipo == "rate_limit_event":

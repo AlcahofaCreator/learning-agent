@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections import OrderedDict
+from contextlib import aclosing
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
@@ -20,15 +22,36 @@ class MotorTTS(Protocol):
 
 
 class EdgeTTS:
-    def __init__(self, voz: str, velocidad: str) -> None:
+    """edge-tts a veces se cuelga (~1 de cada 6 llamadas): cada intento tiene tope y se reintenta.
+
+    En el peor caso tarda `(1 + reintentos) * espera_intento` (12 s por defecto) y lanza una sola vez.
+    """
+
+    def __init__(self, voz: str, velocidad: str, espera_intento: float = 4.0, reintentos: int = 2) -> None:
         self.voz = voz
         self.velocidad = velocidad
+        self.espera_intento = espera_intento
+        self.reintentos = reintentos
 
     async def sintetizar(self, texto: str) -> bytes:
+        ultimo: Exception | None = None
+        for intento in range(1, self.reintentos + 2):
+            try:
+                return await asyncio.wait_for(self._intento(texto), self.espera_intento)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # incluye TimeoutError: wait_for ya canceló el intento
+                ultimo = e
+                registro.info("edge-tts falló en el intento %d: %r", intento, e)
+        raise RuntimeError(f"edge-tts falló {self.reintentos + 1} veces") from ultimo
+
+    async def _intento(self, texto: str) -> bytes:
         datos = bytearray()
-        async for parte in edge_tts.Communicate(texto, self.voz, rate=self.velocidad).stream():
-            if parte["type"] == "audio":
-                datos.extend(parte["data"])
+        # Communicate nuevo en cada intento; aclosing cierra la conexión aunque se cancele.
+        async with aclosing(edge_tts.Communicate(texto, self.voz, rate=self.velocidad).stream()) as flujo:
+            async for parte in flujo:
+                if parte["type"] == "audio":
+                    datos.extend(parte["data"])
         if not datos:
             raise RuntimeError("edge-tts no devolvió audio")
         return bytes(datos)

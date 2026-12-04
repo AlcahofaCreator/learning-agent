@@ -76,3 +76,56 @@ def test_config_lee_entorno(monkeypatch):
     c = cargar_config()
     assert c.voz == "es-MX-JorgeNeural" and c.velocidad == "+10%" and c.modelo == "opus"
     assert c.comando_claude == ["python", "falso.py", "--x"]
+
+
+# --- EdgeTTS con reintentos: un Communicate falso, sin red -------------------------------------
+
+from tutor.voz import tts  # noqa: E402
+
+# conftest sustituye EdgeTTS.sintetizar en cada test; aquí se guarda el real (al importar el módulo).
+SINTETIZAR_REAL = tts.EdgeTTS.sintetizar
+
+
+class ComunicarFalso:
+    """Cada instancia sigue el siguiente plan: "colgar", "fallar" o los bytes del audio."""
+
+    planes: list = []
+    creados = 0
+    cerrados = 0
+
+    def __init__(self, texto, voz, rate=None):
+        ComunicarFalso.creados += 1
+        self.plan = ComunicarFalso.planes.pop(0)
+
+    async def stream(self):
+        try:
+            if self.plan == "colgar":
+                await asyncio.Event().wait()
+            if self.plan == "fallar":
+                raise ConnectionError("sin red")
+            yield {"type": "audio", "data": self.plan}
+        finally:
+            ComunicarFalso.cerrados += 1
+
+
+def preparar_edge(monkeypatch, planes):
+    monkeypatch.setattr(tts.EdgeTTS, "sintetizar", SINTETIZAR_REAL)
+    monkeypatch.setattr(tts.edge_tts, "Communicate", ComunicarFalso)
+    ComunicarFalso.planes = list(planes)
+    ComunicarFalso.creados = ComunicarFalso.cerrados = 0
+    return tts.EdgeTTS("es-MX-DaliaNeural", "+0%", espera_intento=0.1, reintentos=2)
+
+
+async def test_edge_colgado_se_corta_y_reintenta(monkeypatch):
+    edge = preparar_edge(monkeypatch, ["colgar", b"mp3"])
+    assert await asyncio.wait_for(edge.sintetizar("hola"), 2) == b"mp3"
+    assert ComunicarFalso.creados == 2  # un Communicate nuevo por intento
+    assert ComunicarFalso.cerrados == 2  # el intento colgado se canceló y cerró limpio
+
+
+async def test_edge_falla_solo_tras_todos_los_intentos(monkeypatch):
+    edge = preparar_edge(monkeypatch, ["fallar", "colgar", "fallar"])
+    voz = Voz(edge)
+    assert await asyncio.wait_for(voz.sintetizar("hola"), 2) is None
+    assert ComunicarFalso.creados == 3 and ComunicarFalso.cerrados == 3
+    assert voz._fallos == 1  # la Voz cuenta un solo fallo por frase

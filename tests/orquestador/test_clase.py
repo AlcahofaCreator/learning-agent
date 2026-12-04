@@ -19,7 +19,7 @@ from websockets.sync.client import connect
 from tutor.app import crear_app
 from tutor.config import Config
 from tutor.orquestador.clase import Clase
-from tutor.orquestador.eventos import Init, TextoDelta
+from tutor.orquestador.eventos import FinTurno, HerramientaInicio, HerramientaResultado, Init, Limite, TextoDelta
 from tutor.orquestador.fila import HubDeVoz
 from tutor.orquestador.proceso import ProcesoClaude
 from tutor.pizarron.hub import PizarronHub
@@ -228,9 +228,11 @@ def test_api_key_no_suscripcion_avisa(servidor):
     s = servidor([[[{"texto": "No debería contestar."}]]], api_key_source="ANTHROPIC_API_KEY")
     ws = s.cliente()
     mandar(ws, {"tipo": "mensaje", "texto": "hola", "origen": "voz"})
-    mensajes = recibir_hasta(ws, "aviso")
-    assert "turno_inicio" not in tipos(mensajes)
-    assert mensajes[-1]["nivel"] == "error" and "suscripción" in mensajes[-1]["texto"]
+    mensajes = recibir_hasta(ws, "turno_fin")
+    # El turno se anuncia antes del init (para que pueda sonar una muletilla) y termina limpio.
+    assert tipos(mensajes) == ["historial_agregar", "sesion", "turno_inicio", "aviso", "turno_fin"]
+    assert mensajes[3]["nivel"] == "error" and "suscripción" in mensajes[3]["texto"]
+    assert mensajes[4] == {"tipo": "turno_fin", "turno": 1, "interrumpido": False}
     with pytest.raises(TimeoutError):  # no llega nada más
         ws.recv(timeout=0.5)
 
@@ -248,6 +250,7 @@ def test_proceso_muerto_avisa_y_reabre(servidor):
     assert mensajes[-1]["interrumpido"] is False
     mandar(ws, {"tipo": "mensaje", "texto": "¿sigues?", "origen": "texto"})
     mensajes = recibir_hasta(ws, "turno_fin")
+    assert "aviso" not in tipos(mensajes)  # ya se avisó de la sesión nueva al morir
     assert [m["texto"] for m in mensajes if m["tipo"] == "frase"] == ["Proceso nuevo responde."]
     assert mensajes[-1] == {"tipo": "turno_fin", "turno": 2, "interrumpido": False}
     assert s.restantes == []  # se abrieron los dos procesos
@@ -268,12 +271,16 @@ def test_registro_escribe_linea(servidor):
     assert 0 < reg["t_primer_texto"] <= reg["t_primer_audio"] <= reg["duracion"]
 
 
-# --- sin servidor: un proceso falso en memoria que no contesta a la interrupción -------------
+# --- sin servidor: un proceso falso en memoria ------------------------------------------------
 
-class ProcesoSordo:
-    """Contesta el primer mensaje con texto y nunca manda el `result`, ni al interrumpirlo."""
+class ProcesoEnMemoria:
+    """Cada `enviar` emite Init y los eventos del siguiente turno; sin FinTurno, el turno no acaba
+    nunca (ni al interrumpirlo)."""
 
-    def __init__(self):
+    retraso_init = 0.0
+
+    def __init__(self, turnos):
+        self.turnos = list(turnos)
         self.eventos = asyncio.Queue()
         self.vivo = True
         self.cerrado = False
@@ -285,9 +292,11 @@ class ProcesoSordo:
     async def enviar(self, texto):
         self.enviados.append(texto)
         self.eventos.put_nowait(Init("s", "none"))
-        self.eventos.put_nowait(TextoDelta("Hablo sin parar. "))
+        for ev in self.turnos.pop(0) if self.turnos else []:
+            self.eventos.put_nowait(ev)
 
     async def esperar_init(self, timeout):
+        await asyncio.sleep(self.retraso_init)
         return await self.eventos.get()
 
     async def interrumpir(self):
@@ -306,30 +315,123 @@ class WSFalso:
         self.recibidos.append(m)
 
 
-async def test_interrupcion_sin_result_mata_el_proceso_y_sigue(tmp_path):
+SORDO = [TextoDelta("Hablo sin parar. ")]
+NORMAL = [TextoDelta("Va. "), FinTurno(True, "success")]
+
+
+@pytest.fixture
+async def en_memoria(tmp_path):
+    """(clase, ws, procesos, abrir): `abrir(*turnos_por_proceso)` fija lo que contesta cada proceso."""
     hub = PizarronHub()
-    voz = Voz(MotorFalso())
-    muletillas = Muletillas(tmp_path / "m", MotorFalso(), "v")
-    procesos = []
+    planes, procesos = [], []
 
     def fabrica():
-        procesos.append(ProcesoSordo())
+        procesos.append(ProcesoEnMemoria(planes.pop(0) if planes else []))
         return procesos[-1]
 
-    clase = Clase(hub, HubDeVoz(hub), voz, AlmacenAudio(), muletillas, fabrica, tmp_path / "r.jsonl",
+    clase = Clase(hub, HubDeVoz(hub), Voz(MotorFalso()), AlmacenAudio(),
+                  Muletillas(tmp_path / "m", MotorFalso(), "v"), fabrica, tmp_path / "r.jsonl",
                   umbral_muletilla=10)
     ws = WSFalso()
     await hub.conectar(ws)
     await clase.conectar(ws)
-    await clase.recibir(ws, {"tipo": "mensaje", "texto": "hola", "origen": "voz"})
+    def abrir(*turnos_por_proceso):
+        planes.extend(turnos_por_proceso)
+
+    yield clase, ws, procesos, abrir
+    await clase.cerrar()
+
+
+async def mensaje(clase, ws, texto):
+    await asyncio.wait_for(clase.recibir(ws, {"tipo": "mensaje", "texto": texto, "origen": "voz"}), 6)
+
+
+async def esperar_tipo(ws, tipo, cuantos=1):
+    async def _esperar():
+        while tipos(ws.recibidos).count(tipo) < cuantos:
+            await asyncio.sleep(0.01)
+    await asyncio.wait_for(_esperar(), 5)
+
+
+def avisos(ws, nivel):
+    return [m["texto"] for m in ws.recibidos if m["tipo"] == "aviso" and m["nivel"] == nivel]
+
+
+async def test_interrupcion_sin_result_mata_el_proceso_avisa_y_sigue(en_memoria):
+    clase, ws, procesos, abrir = en_memoria
+    abrir([SORDO], [SORDO])
+    await mensaje(clase, ws, "hola")
     await asyncio.sleep(0.2)
     inicio = time.monotonic()
-    await asyncio.wait_for(clase.recibir(ws, {"tipo": "interrumpir", "ultima_frase": None}), 6)
+    await asyncio.wait_for(clase.recibir(ws, {"tipo": "interrumpir", "ultima_frase": "Hablo"}), 6)
     assert 2.5 < time.monotonic() - inicio < 5  # esperó el `result` 3 s y se rindió
     assert procesos[0].cerrado
-    await asyncio.wait_for(clase.recibir(ws, {"tipo": "mensaje", "texto": "otra", "origen": "voz"}), 6)
-    assert len(procesos) == 2 and procesos[1].enviados == ["[Te interrumpí.]\notra"]
-    tipos_ = tipos(ws.recibidos)
-    assert tipos_.count("turno_inicio") == 2 and tipos_.count("turno_fin") == 1
-    await clase.cerrar()
-    assert procesos[1].cerrado
+    await mensaje(clase, ws, "otra")
+    # sesión nueva: se avisa una vez y la nota de la interrupción no se le manda a quien no la entiende
+    assert len(procesos) == 2 and procesos[1].enviados == ["otra"]
+    assert len(avisos(ws, "info")) == 1 and "sesión nueva" in avisos(ws, "info")[0]
+    t = tipos(ws.recibidos)
+    assert t.count("turno_inicio") == 2 and t.count("turno_fin") == 1
+
+
+async def test_proceso_muerto_entre_turnos_avisa_sesion_nueva(en_memoria):
+    clase, ws, procesos, abrir = en_memoria
+    abrir([NORMAL, NORMAL], [NORMAL])
+    await mensaje(clase, ws, "uno")
+    await esperar_tipo(ws, "turno_fin")
+    await mensaje(clase, ws, "dos")
+    await esperar_tipo(ws, "turno_fin", 2)
+    assert avisos(ws, "info") == [] and len(procesos) == 1  # mismo proceso, sin aviso
+    await clase.recibir(ws, {"tipo": "interrumpir", "ultima_frase": "Va."})  # deja nota pendiente
+    procesos[0].vivo = False
+    await mensaje(clase, ws, "tres")
+    await esperar_tipo(ws, "turno_fin", 3)
+    assert len(procesos) == 2 and procesos[1].enviados == ["tres"]
+    assert len(avisos(ws, "info")) == 1 and "no recuerda" in avisos(ws, "info")[0]
+
+
+async def test_limite_vacio_no_avisa_y_rechazado_si(en_memoria):
+    clase, ws, procesos, abrir = en_memoria
+    abrir([[Limite("", None), Limite("allowed_warning", 1), Limite("rejected", 1_900_000_000),
+            FinTurno(True, "success")]])
+    await mensaje(clase, ws, "hola")
+    await esperar_tipo(ws, "turno_fin")
+    errores = avisos(ws, "error")
+    assert len(errores) == 1 and "límite" in errores[0] and "se reinicia a las" in errores[0]
+
+
+async def test_resultados_en_paralelo_terminan_todas_las_herramientas(en_memoria):
+    clase, ws, procesos, abrir = en_memoria
+    abrir([[HerramientaInicio("a", "mcp__pizarron__calcular"), HerramientaInicio("b", "mcp__pizarron__formula"),
+            HerramientaResultado("a", ("a", "b")), TextoDelta("Listo. ")]])
+    await mensaje(clase, ws, "hola")
+    turno = clase._turno
+    await esperar_tipo(ws, "frase")  # la frase sale después de procesar el resultado
+    assert turno.trabajando == set() and not turno.fila._pendientes
+
+
+async def test_lector_siempre_manda_turno_fin(en_memoria, monkeypatch):
+    """Si algo del final del lector lanza, el turno igual termina con `turno_fin`."""
+    clase, ws, procesos, abrir = en_memoria
+    abrir([[TextoDelta("Hola. ")]])  # sin FinTurno: el proceso "muere" a media respuesta
+    await mensaje(clase, ws, "hola")
+
+    async def descartar_que_falla(proceso):
+        raise RuntimeError("falla al cerrar")
+
+    monkeypatch.setattr(clase, "_descartar", descartar_que_falla)
+    procesos[0].eventos.put_nowait(None)
+    await esperar_tipo(ws, "turno_fin")
+    monkeypatch.undo()  # antes del cierre de la fixture
+
+
+async def test_arranque_en_frio_suena_muletilla_mientras_llega_el_init(en_memoria, monkeypatch):
+    clase, ws, procesos, abrir = en_memoria
+    await clase._muletillas.preparar()
+    clase.umbral_muletilla = 0.2
+    monkeypatch.setattr(ProcesoEnMemoria, "retraso_init", 0.8)
+    abrir([NORMAL])
+    await mensaje(clase, ws, "hola")  # vuelve tras el init
+    t = tipos(ws.recibidos)
+    assert t.index("turno_inicio") < t.index("muletilla")  # sonó antes de que llegara el init
+    await esperar_tipo(ws, "turno_fin")

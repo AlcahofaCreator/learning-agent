@@ -30,6 +30,9 @@ MAX_TEXTO = 4000
 ESPERA_FIN_INTERRUPCION = 3.0
 AVISO_DESCONEXION = "El tutor se desconectó; tu próximo mensaje abre una sesión nueva."
 AVISO_NAVEGADOR = "La voz de Dalia no responde; sigo con la voz del navegador."
+AVISO_REINICIO = (
+    "Reinicié la conexión con el tutor; empieza una sesión nueva y no recuerda lo anterior de esta clase."
+)
 
 
 @dataclass(eq=False)
@@ -93,6 +96,8 @@ class Clase:
         self._historial: list[dict] = []
         self._inicio: float | None = None
         self._nota: str | None = None
+        self._hubo_sesion = False  # algún proceso ya pasó el init: uno nuevo pierde la memoria
+        self._sesion_nueva_avisada = False  # el aviso de muerte a media respuesta ya lo dijo
         self._candado = asyncio.Lock()  # transiciones de turno
         self._candado_historial = asyncio.Lock()  # que una pestaña nueva no reciba una entrada dos veces
         voz.on_cambio_a_navegador = self._avisar_navegador
@@ -148,6 +153,12 @@ class Clase:
 
     # --- turno ---------------------------------------------------------------
     async def _empezar(self, ws: Conexion, texto: str, t0: float) -> None:
+        """Abre el proceso si hace falta, anuncia el turno y le manda el mensaje.
+
+        `turno_inicio` (y la vigía de muletillas) salen antes de esperar el primer `system/init`,
+        para que en el arranque en frío suene algo a tiempo; si el init falla (p. ej. no es la
+        suscripción), el turno termina limpio con un aviso de error y `turno_fin`.
+        """
         await self._agregar_historial("tu", texto)
 
         proceso = self._proceso
@@ -156,6 +167,11 @@ class Clase:
             proceso = None
         nuevo = proceso is None
         if proceso is None:
+            if self._hubo_sesion:  # la conversación anterior se pierde: se dice y la nota ya no aplica
+                self._nota = None
+                if not self._sesion_nueva_avisada:
+                    await self._aviso("info", AVISO_REINICIO)
+                self._sesion_nueva_avisada = False
             proceso = self._fabrica()
             try:
                 await proceso.iniciar()
@@ -177,6 +193,11 @@ class Clase:
         # La fila existe antes de enviar: una llamada MCP de este turno nunca se difunde de largo.
         turno.fila = FilaTurno(turno.numero, self._voz, self._almacen, enviar, difundir_otros)
         self._hub_voz.fila = turno.fila
+        self._numero = turno.numero
+        self._turno = turno
+        await self._hub.enviar_a(ws, {"tipo": "turno_inicio", "turno": turno.numero})
+        turno.vigia = asyncio.create_task(self._vigilar(turno))
+
         nota, self._nota = self._nota, None
         try:
             await proceso.enviar(f"{nota}\n{texto}" if nota else texto)
@@ -184,19 +205,16 @@ class Clase:
                 await proceso.esperar_init(self._espera_init)
         except ErrorProceso as e:
             self._nota = nota
-            if self._hub_voz.fila is turno.fila:
-                self._hub_voz.fila = None
+            turno.fin_recibido = True
             for dibujo in await turno.fila.interrumpir():
                 await self._hub.difundir(dibujo)
             await self._descartar(proceso)
             await self._aviso("error", str(e))
+            await self._cerrar_turno(turno)
             return
-
-        self._numero = turno.numero
-        self._turno = turno
-        await self._hub.enviar_a(ws, {"tipo": "turno_inicio", "turno": turno.numero})
+        if nuevo:
+            self._hubo_sesion = True
         turno.lector = asyncio.create_task(self._leer(turno))
-        turno.vigia = asyncio.create_task(self._vigilar(turno))
 
     async def _leer(self, turno: _Turno) -> None:
         frases = Frases()
@@ -215,13 +233,17 @@ class Clase:
             except Exception:
                 registro.warning("No se pudo procesar un evento del turno", exc_info=True)
         turno.fin_recibido = True
-        if murio:
-            await self._descartar(turno.proceso)
-            await self._aviso("error", AVISO_DESCONEXION)
-        if not turno.interrumpido:
-            self._a_fila(turno, frases.cortar())
-            await turno.fila.cerrar()
-            await self._cerrar_turno(turno)
+        try:
+            if murio:
+                self._sesion_nueva_avisada = True
+                await self._aviso("error", AVISO_DESCONEXION)
+                await self._descartar(turno.proceso)
+            if not turno.interrumpido:
+                self._a_fila(turno, frases.cortar())
+                await turno.fila.cerrar()
+        finally:
+            if not turno.interrumpido:  # si se interrumpió, ya lo cerró quien interrumpió
+                await self._cerrar_turno(turno)
 
     async def _procesar(self, turno: _Turno, frases: Frases, ev: Evento) -> None:
         if isinstance(ev, TextoDelta):
@@ -234,9 +256,10 @@ class Clase:
                 turno.fila.herramienta_vista(ev.id)
             turno.trabajando.add(ev.id)
         elif isinstance(ev, HerramientaResultado):
-            turno.fila.herramienta_terminada(ev.tool_use_id)
-            turno.trabajando.discard(ev.tool_use_id)
-        elif isinstance(ev, Limite) and not ev.estado.startswith("allowed"):
+            for id_ in ev.ids:  # varias si corrieron en paralelo
+                turno.fila.herramienta_terminada(id_)
+                turno.trabajando.discard(id_)
+        elif isinstance(ev, Limite) and ev.estado and not ev.estado.startswith("allowed"):
             await self._aviso("error", texto_limite(ev.resets_at))
         # Init (Claude lo repite en cada turno) y RespuestaControl no cambian nada.
 

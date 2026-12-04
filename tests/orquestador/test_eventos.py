@@ -69,9 +69,12 @@ def test_exito_con_is_error_no_es_ok():
     assert interpretar('{"type":"result","subtype":"success","is_error":true}') == FinTurno(ok=False, subtipo="success")
 
 
-def test_varios_tool_result_devuelve_el_primero():
-    l = '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"},{"type":"tool_result","tool_use_id":"b"}]}}'
-    assert interpretar(l) == HerramientaResultado("a")
+def test_varios_tool_result_traen_todos_los_ids():
+    l = '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"},{"type":"text"},{"type":"tool_result","tool_use_id":"b"}]}}'
+    ev = interpretar(l)
+    assert ev == HerramientaResultado("a", ("a", "b"))
+    assert ev.tool_use_id == "a" and ev.ids == ("a", "b")
+    assert HerramientaResultado("t1").ids == ("t1",)
 
 
 def test_herramientas_de_subagente_se_ignoran():

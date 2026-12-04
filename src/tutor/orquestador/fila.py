@@ -47,7 +47,7 @@ class FilaTurno:
         enviar: Callable[[dict], Awaitable[None]],
         difundir_otros: Callable[[dict], Awaitable[None]],
         espera_emparejar: float = 2.0,
-        espera_tts: float = 10.0,
+        espera_tts: float = 13.0,  # > peor caso de EdgeTTS (3 intentos de 4 s)
     ) -> None:
         self.turno = turno
         self.activa = True
