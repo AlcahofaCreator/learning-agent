@@ -18,7 +18,7 @@ from .calculo.limite import ejecutar_con_limite
 from .calculo.orquestado import integrar_con_limite
 from .pizarron import figuras
 from .pizarron.hub import PizarronHub
-from .pizarron.modelos import ElementoFormula, ElementoGrafica, ElementoPasos, Plan, Seccion
+from .pizarron.modelos import ElementoFormula, ElementoGrafica, ElementoPasos, Plan, Posicion, Seccion
 
 FORMATO_EXPRESIONES = (
     "Expresiones en texto: x^2, 2x, exp(-x^2/2), sqrt(x), ln(x), sen(x), pi, e. "
@@ -52,6 +52,16 @@ def _legible(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]
     return envoltura
 
 
+def _posicion(junto_a: str | None, debajo_de: str | None) -> Posicion | None:
+    if junto_a and debajo_de:
+        raise ValueError("Usa junto_a o debajo_de, no los dos.")
+    if junto_a:
+        return Posicion(relativo_a=junto_a, lado="derecha")
+    if debajo_de:
+        return Posicion(relativo_a=debajo_de, lado="abajo")
+    return None
+
+
 def crear_mcp(hub: PizarronHub) -> MCPServer:
     mcp = MCPServer("pizarron", instructions=INSTRUCCIONES)
 
@@ -81,66 +91,92 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
     # ------------------------------------------------------------- elementos
     @mcp.tool()
     @_legible
-    async def formula(id: str, latex: str, titulo: str | None = None) -> str:
-        """Escribe una fórmula en LaTeX. Reusar un id reemplaza la fórmula en su lugar."""
-        await hub.poner(ElementoFormula(id=id, latex=latex, titulo=titulo))
+    async def formula(id: str, latex: str, titulo: str | None = None, junto_a: str | None = None,
+                      debajo_de: str | None = None) -> str:
+        """Escribe una fórmula en LaTeX. Reusar un id reemplaza la fórmula en su lugar.
+
+        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): junto_a la pone a la derecha de ese elemento; debajo_de, debajo de él. Omítelos si no importa y el pizarrón se acomoda solo.
+        """
+        pos = _posicion(junto_a, debajo_de)
+        await hub.poner(ElementoFormula(id=id, latex=latex, titulo=titulo, posicion=pos))
         return f"Listo: fórmula «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
-    async def pasos(id: str, lineas: list[str], titulo: str | None = None) -> str:
-        """Desarrollo paso a paso: cada línea es LaTeX y aparece una por una."""
+    async def pasos(id: str, lineas: list[str], titulo: str | None = None, junto_a: str | None = None,
+                    debajo_de: str | None = None) -> str:
+        """Desarrollo paso a paso: cada línea es LaTeX y aparece una por una.
+
+        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): el desarrollo suele ir debajo_de la fórmula que desarrolla. Omítelos si no importa y el pizarrón se acomoda solo.
+        """
         if not lineas:
             raise ValueError("El desarrollo necesita al menos una línea.")
-        await hub.poner(ElementoPasos(id=id, lineas=lineas, titulo=titulo))
+        await hub.poner(ElementoPasos(id=id, lineas=lineas, titulo=titulo, posicion=_posicion(junto_a, debajo_de)))
         return f"Listo: desarrollo «{id}» con {len(lineas)} pasos."
 
     @mcp.tool()
     @_legible
     async def grafica_2d(id: str, funciones: list[dict], dominio: list[float], sombrear: dict | None = None,
-                         puntos: list[dict] | None = None, titulo: str | None = None) -> str:
+                         puntos: list[dict] | None = None, titulo: str | None = None, junto_a: str | None = None,
+                         debajo_de: str | None = None) -> str:
         """Gráfica de funciones de x.
 
         funciones: [{"expr": "exp(-x^2/2)/sqrt(2pi)", "etiqueta": "N(0,1)"}]; dominio: [a, b].
         sombrear: {"indice": 0, "desde": -1, "hasta": 1} para áreas bajo la curva (probabilidades).
         puntos: [{"x": 0, "y": 0.4, "etiqueta": "máximo"}].
+
+        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): la gráfica suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
         """
+        pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_2d, funciones, dominio, sombrear, puntos)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
         return f"Listo: gráfica «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
     async def histograma(id: str, datos: list[float] | None = None, distribucion: dict | None = None,
-                         titulo: str | None = None) -> str:
+                         titulo: str | None = None, junto_a: str | None = None,
+                         debajo_de: str | None = None) -> str:
         """Histograma de datos, o barras/curva de una distribución.
 
         Indica datos=[...] O distribucion={"nombre": "binomial", "params": {"n": 10, "p": 0.5}}.
         Nombres: binomial(n,p), poisson(lam), geometrica(p), hipergeometrica(N,K,n), normal(mu,sigma),
         exponencial(lam), uniforme(a,b), t(gl), chi2(gl), f(gl1,gl2).
+
+        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): el histograma suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
         """
+        pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_histograma, datos, distribucion)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
         return f"Listo: histograma «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
     async def superficie(id: str, z: str, rango_x: list[float], rango_y: list[float], modo: str = "superficie",
-                         titulo: str | None = None) -> str:
+                         titulo: str | None = None, junto_a: str | None = None,
+                         debajo_de: str | None = None) -> str:
         """Superficie z = f(x, y) en 3D, sus curvas de nivel, o ambas.
 
         modo: "superficie" | "contorno" | "ambos". Ejemplo: z="x^2 - y^2", rango_x=[-2, 2].
+
+        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): la superficie suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
         """
+        pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_superficie, z, rango_x, rango_y, modo)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
         return f"Listo: superficie «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
-    async def campo_vectorial(id: str, F: list[str], rango: list[float], titulo: str | None = None) -> str:
-        """Campo vectorial en el plano F(x, y) = [P, Q], p. ej. F=["-y", "x"], rango=[-2, 2]."""
+    async def campo_vectorial(id: str, F: list[str], rango: list[float], titulo: str | None = None, junto_a: str | None = None,
+                             debajo_de: str | None = None) -> str:
+        """Campo vectorial en el plano F(x, y) = [P, Q], p. ej. F=["-y", "x"], rango=[-2, 2].
+
+        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): el campo suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
+        """
+        pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_campo, F, rango)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
         return f"Listo: campo vectorial «{id}» en el pizarrón."
 
     @mcp.tool()

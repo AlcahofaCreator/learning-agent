@@ -97,7 +97,26 @@ class PizarronHub:
 
     async def poner(self, elemento, *, difundir: bool = True) -> dict:
         datos = elemento.model_dump()
-        self._elementos[datos["id"]] = datos  # reemplazar conserva la posición
+        pos = datos.get("posicion")
+        if pos is not None:
+            junto = pos["lado"] == "derecha"
+            if pos["relativo_a"] == datos["id"]:
+                raise ValueError(
+                    "Un elemento no puede ir junto a sí mismo." if junto
+                    else "Un elemento no puede ir debajo de sí mismo."
+                )
+            if pos["relativo_a"] not in self._elementos:
+                raise ValueError(
+                    f"No existe el elemento «{pos['relativo_a']}» para ponerlo "
+                    + ("junto a él." if junto else "debajo de él.")
+                )
+        elif datos["id"] in self._elementos:
+            # Reemplazar sin posición nueva conserva la que ya tenía.
+            datos["posicion"] = self._elementos[datos["id"]].get("posicion")
+        # Reemplazar conserva el orden de inserción. Si luego se borra el elemento
+        # referenciado, los dependientes quedan tal cual: la página trata una
+        # referencia ausente como «sin posición».
+        self._elementos[datos["id"]] = datos
         return await self._emitir({"tipo": "elemento", "elemento": datos}, difundir)
 
     async def resaltar(self, id: str, *, difundir: bool = True) -> dict:

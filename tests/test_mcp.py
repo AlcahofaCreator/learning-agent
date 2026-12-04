@@ -70,3 +70,33 @@ async def test_error_inesperado_tambien_es_legible(monkeypatch):
     monkeypatch.setattr(ms, "ejecutar_con_limite", falla)
     es_error, texto = await _llamar(ms.crear_mcp(PizarronHub()), "calcular", {"expr": "1+1"})
     assert es_error and "inesperado" in texto
+
+
+async def test_junto_a_y_debajo_de_guardan_posicion():
+    hub = PizarronHub()
+    mcp = crear_mcp(hub)
+    await _llamar(mcp, "formula", {"id": "dens", "latex": "x"})
+    e1, _ = await _llamar(mcp, "pasos", {"id": "z", "lineas": ["a"], "debajo_de": "dens"})
+    e2, _ = await _llamar(mcp, "grafica_2d", {"id": "g", "funciones": [{"expr": "x"}], "dominio": [0, 1],
+                                              "junto_a": "dens"})
+    assert not e1 and not e2
+    els = {e["id"]: e for e in hub.snapshot()["elementos"]}
+    assert els["z"]["posicion"] == {"relativo_a": "dens", "lado": "abajo"}
+    assert els["g"]["posicion"] == {"relativo_a": "dens", "lado": "derecha"}
+
+
+async def test_junto_a_y_debajo_de_a_la_vez_es_error():
+    hub = PizarronHub()
+    mcp = crear_mcp(hub)
+    await _llamar(mcp, "formula", {"id": "dens", "latex": "x"})
+    es_error, texto = await _llamar(mcp, "formula", {"id": "f", "latex": "y", "junto_a": "dens", "debajo_de": "dens"})
+    assert es_error and "sa junto_a o debajo_de, no los dos" in texto
+    assert [e["id"] for e in hub.snapshot()["elementos"]] == ["dens"]
+
+
+async def test_referencia_inexistente_es_error_legible():
+    hub = PizarronHub()
+    mcp = crear_mcp(hub)
+    es_error, texto = await _llamar(mcp, "formula", {"id": "f", "latex": "y", "junto_a": "nada"})
+    assert es_error and "o existe el elemento «nada»" in texto
+    assert hub.snapshot()["elementos"] == []

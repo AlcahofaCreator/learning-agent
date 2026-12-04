@@ -42,7 +42,7 @@ async def test_id_inexistente_no_difunde():
     hub = PizarronHub()
     ws = WSFalso()
     await hub.conectar(ws)
-    with pytest.raises(ValueError, match="no existe"):
+    with pytest.raises(ValueError, match="o existe"):
         await hub.borrar("fantasma")
     assert len(ws.recibidos) == 1  # solo el snapshot
 
@@ -65,7 +65,7 @@ async def test_difundir_excepto_y_solo():
 
 
 async def test_validacion_sigue_con_difundir_false():
-    with pytest.raises(ValueError, match="no existe"):
+    with pytest.raises(ValueError, match="o existe"):
         await PizarronHub().borrar("x", difundir=False)
 
 
@@ -91,3 +91,65 @@ async def test_enviar_a_no_usa_seq_y_descarta_conexion_muerta():
     assert ws.recibidos[-1] == {"tipo": "x"}
     await hub.enviar_a(muerta, {"tipo": "x"})
     assert hub.conexiones == frozenset({ws})
+
+
+# --- posición relativa (pizarrón 2D) ---------------------------------------
+from tutor.pizarron.modelos import Posicion
+
+
+def _f(id, latex="x", posicion=None):
+    return ElementoFormula(id=id, latex=latex, posicion=posicion)
+
+
+async def test_posicion_se_guarda_y_sale_en_snapshot_y_mensaje():
+    hub = PizarronHub()
+    ws = WSFalso()
+    await hub.conectar(ws)
+    await hub.poner(_f("a"))
+    msg = await hub.poner(_f("b", posicion=Posicion(relativo_a="a", lado="derecha")))
+    assert msg["elemento"]["posicion"] == {"relativo_a": "a", "lado": "derecha"}
+    assert hub.snapshot()["elementos"][0]["posicion"] is None
+    assert hub.snapshot()["elementos"][1]["posicion"] == {"relativo_a": "a", "lado": "derecha"}
+
+
+async def test_referencia_inexistente_falla_sin_difundir():
+    hub = PizarronHub()
+    ws = WSFalso()
+    await hub.conectar(ws)
+    antes = len(ws.recibidos)
+    with pytest.raises(ValueError, match="o existe el elemento «x» para ponerlo junto a él"):
+        await hub.poner(_f("b", posicion=Posicion(relativo_a="x", lado="derecha")))
+    with pytest.raises(ValueError, match="o existe el elemento «x» para ponerlo debajo de él"):
+        await hub.poner(_f("b", posicion=Posicion(relativo_a="x", lado="abajo")))
+    assert len(ws.recibidos) == antes and hub.snapshot()["elementos"] == []
+
+
+async def test_referencia_a_si_mismo_falla():
+    hub = PizarronHub()
+    await hub.poner(_f("a"))
+    with pytest.raises(ValueError, match="junto a sí mismo"):
+        await hub.poner(_f("a", posicion=Posicion(relativo_a="a", lado="derecha")))
+    with pytest.raises(ValueError, match="debajo de sí mismo"):
+        await hub.poner(_f("a", posicion=Posicion(relativo_a="a", lado="abajo")))
+
+
+async def test_reemplazo_sin_posicion_la_conserva_y_con_posicion_la_cambia():
+    hub = PizarronHub()
+    await hub.poner(_f("a"))
+    await hub.poner(_f("c"))
+    await hub.poner(_f("b", posicion=Posicion(relativo_a="a", lado="derecha")))
+    await hub.poner(_f("b", latex="y"))
+    e = hub.snapshot()["elementos"][2]
+    assert e["latex"] == "y" and e["posicion"] == {"relativo_a": "a", "lado": "derecha"}
+    await hub.poner(_f("b", posicion=Posicion(relativo_a="c", lado="abajo")))
+    snap = hub.snapshot()["elementos"]
+    assert [x["id"] for x in snap] == ["a", "c", "b"]
+    assert snap[2]["posicion"] == {"relativo_a": "c", "lado": "abajo"}
+
+
+async def test_borrar_referenciado_deja_dependientes():
+    hub = PizarronHub()
+    await hub.poner(_f("a"))
+    await hub.poner(_f("b", posicion=Posicion(relativo_a="a", lado="abajo")))
+    await hub.borrar("a")
+    assert hub.snapshot()["elementos"][0]["posicion"] == {"relativo_a": "a", "lado": "abajo"}
