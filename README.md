@@ -6,29 +6,45 @@ Un tutor personal para estudiar, con el que platicas **por voz** y que va explic
 
 ## Estado
 
-**Etapa 1** (pizarrón, cálculo y tutor desde Claude Code). La voz completa llega en la etapa 2.
+**Etapa 2, tanda 1** (clase completa por voz en la página). Faltan para la tanda 2: subir PDFs desde la página, pausa y retomar una clase, compactación del contexto e indicador de consumo.
 Diseño: [`docs/superpowers/specs/2026-12-01-tutor-voz-pizarron-design.md`](docs/superpowers/specs/2026-12-01-tutor-voz-pizarron-design.md).
 
-## Cómo usar (etapa 1)
+## Cómo usar
 
-1. Arranca el servidor del pizarrón (la primera vez instala las dependencias):
+1. Arranca el servidor (la primera vez instala las dependencias):
    ```
    uv run tutor
    ```
-2. Abre **http://localhost:8765** en Chrome.
-3. En otra terminal, abre Claude Code en la carpeta de sesión. Con `--setting-sources project,local` no se carga tu configuración global (plugins, hooks, CLAUDE.md global), así que cada sesión gasta menos de tu límite:
-   ```
-   cd sesion
-   claude --setting-sources project,local
-   ```
-   La primera vez, acepta confiar en la carpeta y aprueba el servidor MCP `pizarron`.
-4. Pide tu clase, por ejemplo: *"Quiero una clase de distribución normal y estandarización"*. Puedes dictar con `/voice`.
+2. Abre **http://localhost:8765** en Chrome y permite el micrófono.
+3. **Mantén presionada la barra espaciadora** (o el botón azul) mientras hablas y suéltala al terminar. También puedes escribir en la caja de texto.
+   - Pide tu clase, por ejemplo: *"Quiero una clase de distribución normal y estandarización"*.
+   - Para interrumpir al tutor, vuelve a presionar Espacio: se calla al instante, el pizarrón se pone al día y atiende tu duda.
+   - El botón **Conversación** muestra el historial de la clase.
+
+El servidor abre por su cuenta un Claude Code con **tu sesión iniciada (suscripción)**; nunca usa una API key. Si detecta que se usaría una, no arranca y te avisa en la página.
+
+Opciones (variables de entorno):
+- `TUTOR_VOZ`: voz del tutor (por defecto `es-MX-DaliaNeural`).
+- `TUTOR_VELOCIDAD`: velocidad de la voz, por ejemplo `+10%`.
+- `TUTOR_MODELO`: modelo de Claude (por defecto `sonnet`).
+- `TUTOR_ESFUERZO`: esfuerzo de Claude (`low`, `medium`, `high`); menos esfuerzo responde más rápido.
+
+El botón **Modo oscuro** (arriba a la derecha) cambia el tema del pizarrón. Si Dalia pronuncia mal alguna palabra o símbolo, agrégala a `datos/pronunciaciones.json` (por ejemplo `{"sigma": "sicma"}`) y reinicia el servidor. Más detalles en [`docs/etapa2-notas.md`](docs/etapa2-notas.md).
+
+### Desde la terminal (como en la etapa 1)
+
+Sigue funcionando: con el servidor corriendo, en otra terminal:
+```
+cd sesion
+claude --setting-sources project,local
+```
+El pizarrón se actualiza igual; la voz de la página no se usa en este modo.
 
 Tus datos (progreso por materia, material del profe y clases) quedan en `datos/`, que no se sube a git. Para que el tutor use material del profe, pon el PDF en `datos/material/` y menciónaselo.
 
 Para ver el pizarrón con contenido de ejemplo, sin el tutor: `uv run python scripts/demo_pizarron.py` (con el servidor corriendo).
 
-Pruebas: `uv run pytest`.
+Pruebas: `uv run pytest`. Para probar la página sin gastar tu límite hay un Claude falso con guion: ver `docs/etapa2-notas.md`.
 
 ## Cómo funciona (resumen)
 
