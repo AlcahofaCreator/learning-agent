@@ -50,9 +50,10 @@ async def abrir(tmp_path):
 
 async def test_turno_con_falso_da_texto_y_fin(abrir):
     p = await abrir(falso([[{"texto": "Hola. Mira.", "trozos": 3}]]))
-    init = await p.iniciar()
-    assert init.api_key_source == "none"
+    await p.iniciar()
     await p.enviar("hola")
+    init = await p.esperar_init()
+    assert init.api_key_source == "none"
     evs = await recolectar_hasta_fin(p)
     assert "".join(e.texto for e in evs if isinstance(e, TextoDelta)) == "Hola. Mira."
     assert evs[-1] == FinTurno(True, "success")
@@ -62,6 +63,7 @@ async def test_herramienta_emite_inicio_y_resultado(abrir):
     p = await abrir(falso([[{"herramienta": "formula", "args": {"id": "f", "latex": "x"}}, {"texto": "Listo."}]]))
     await p.iniciar()
     await p.enviar("hola")
+    await p.esperar_init()
     evs = await recolectar_hasta_fin(p)
     ini = [e for e in evs if isinstance(e, HerramientaInicio)]
     assert ini and ini[0].nombre == "mcp__pizarron__formula"
@@ -70,8 +72,10 @@ async def test_herramienta_emite_inicio_y_resultado(abrir):
 
 async def test_api_key_rechazada_mata_proceso(abrir):
     p = await abrir(falso([], "--api-key-source", "ANTHROPIC_API_KEY"))
+    await p.iniciar()
+    await p.enviar("hola")
     with pytest.raises(ErrorProceso, match="suscripción"):
-        await p.iniciar()
+        await p.esperar_init()
     assert not p.vivo
 
 
@@ -79,6 +83,7 @@ async def test_interrumpir_termina_turno_y_sigue_vivo(abrir):
     p = await abrir(falso([[{"espera": 5}], [{"texto": "Sigo."}]]))
     await p.iniciar()
     await p.enviar("largo")
+    await p.esperar_init()
     await asyncio.sleep(0.3)
     loop = asyncio.get_running_loop()
     t0 = loop.time()
@@ -145,6 +150,7 @@ async def test_falso_llama_al_mcp_por_http(abrir):
         p = await abrir(falso([[{"herramienta": "formula", "args": {"id": "f"}}]], "--mcp-url", url))
         await p.iniciar()
         await p.enviar("hola")
+        await p.esperar_init()
         evs = await recolectar_hasta_fin(p)
     finally:
         srv.shutdown()
@@ -154,3 +160,51 @@ async def test_falso_llama_al_mcp_por_http(abrir):
     llamada = next(r for r in recibidos if r["method"] == "tools/call")
     assert llamada["params"] == {"name": "formula", "arguments": {"id": "f"}}
     assert any(isinstance(e, HerramientaResultado) for e in evs)
+
+
+async def test_muerte_nada_mas_iniciar_da_error_con_detalle(tmp_path):
+    cmd = [sys.executable, "-c", "import sys; sys.stderr.write('boom\n'); sys.exit(3)"]
+    with pytest.raises(ErrorProceso, match="se cerró nada más iniciar"):
+        await ProcesoClaude(cmd, cwd=tmp_path).iniciar()
+
+
+async def test_muerte_antes_del_init(tmp_path):
+    cmd = [sys.executable, "-c", "import sys; sys.stdin.readline(); sys.exit(1)"]
+    p = ProcesoClaude(cmd, cwd=tmp_path)
+    await p.iniciar()
+    await p.enviar("hola")
+    with pytest.raises(ErrorProceso, match="antes de iniciar"):
+        await p.esperar_init(timeout=10)
+    assert not p.vivo
+
+
+async def test_timeout_del_init(abrir):
+    p = await abrir(falso([]))
+    await p.iniciar()  # sin mensaje, el falso no emite init
+    with pytest.raises(ErrorProceso, match="a tiempo"):
+        await p.esperar_init(timeout=0.5)
+    assert not p.vivo
+
+
+async def test_muerte_a_mitad_da_none_y_enviar_falla(abrir):
+    p = await abrir(falso([[{"salir": 1}]]))
+    await p.iniciar()
+    await p.enviar("hola")
+    await p.esperar_init()
+    assert await asyncio.wait_for(p.eventos.get(), 10) is None
+    await asyncio.sleep(0.2)
+    assert not p.vivo
+    with pytest.raises(ErrorProceso):
+        await p.enviar("otro")
+    await p.interrumpir()  # no hace nada
+
+
+async def test_utf8_en_ambos_sentidos(abrir):
+    p = await abrir(falso([[{"eco": True}, {"texto": " Sí, más ñandú."}]]))
+    await p.iniciar()
+    await p.enviar("¿Qué es la desviación estándar?")
+    await p.esperar_init()
+    evs = await recolectar_hasta_fin(p)
+    assert "".join(e.texto for e in evs if isinstance(e, TextoDelta)) == (
+        "¿Qué es la desviación estándar? Sí, más ñandú."
+    )

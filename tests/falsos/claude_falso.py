@@ -6,11 +6,15 @@ El guion es una lista de turnos; cada turno, una lista de acciones:
   {"texto": "...", "trozos": 3}                 texto en N deltas
   {"herramienta": "formula", "args": {...}}      tool_use (+ llamada MCP si hay --mcp-url) y tool_result
   {"espera": 0.2}                                pausa en segundos (interrumpible)
+  {"eco": true}                                  devuelve como texto el mensaje del usuario
+  {"salir": 1}                                   termina el proceso con ese código
+Emite system/init al recibir cada mensaje user (nunca al arrancar, como Claude real).
 Cada mensaje `user` ejecuta el siguiente turno. Un `interrupt` corta el turno.
 """
 
 import argparse
 import json
+import os
 import queue
 import sys
 import threading
@@ -70,7 +74,6 @@ def main() -> None:
         entrada.put(None)
 
     threading.Thread(target=leer, daemon=True).start()
-    init(a.api_key_source)
 
     def revisar_interrupcion(espera: float = 0.0) -> None:
         try:
@@ -91,6 +94,7 @@ def main() -> None:
         emitir({"type": "control_response", "response": {"subtype": "success", "request_id": m.get("request_id", "")}})
 
     pendientes: list[dict] = []
+    ultimo_usuario: dict = {}
     turno = 0
     indice = 0
     while True:
@@ -104,6 +108,7 @@ def main() -> None:
             continue
         acciones = guion[turno] if turno < len(guion) else []
         turno += 1
+        ultimo_usuario = msg
         init(a.api_key_source)
         try:
             for acc in acciones:
@@ -133,6 +138,14 @@ def main() -> None:
                     emitir({"type": "user", "parent_tool_use_id": None,
                             "message": {"role": "user", "content": [
                                 {"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}})
+                elif "eco" in acc:
+                    contenido = ultimo_usuario.get("message", {}).get("content", [])
+                    texto = "".join(b.get("text", "") for b in contenido if isinstance(b, dict))
+                    evento({"type": "content_block_delta", "index": indice,
+                            "delta": {"type": "text_delta", "text": texto}})
+                elif "salir" in acc:
+                    sys.stdout.flush()
+                    os._exit(int(acc["salir"]))
                 elif "espera" in acc:
                     fin = time.monotonic() + float(acc["espera"])
                     while (resto := fin - time.monotonic()) > 0:
