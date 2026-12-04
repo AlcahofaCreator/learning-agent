@@ -1,7 +1,161 @@
 import { conectar } from "./conexion.js";
 import { aplicar } from "./pizarron.js";
+import { Reproductor } from "./reproductor.js";
+import { iniciarVoz } from "./voz.js";
 
-const estado = document.getElementById("estado");
+const $ = (id) => document.getElementById(id);
+const estadoConexion = $("estado");
+const estadoVoz = $("estado-voz");
+const reloj = $("reloj");
+const subActual = $("sub-actual");
+const subPrevio = $("sub-previo");
+const aviso = $("aviso");
+const avisoTexto = $("aviso-texto");
+const panel = $("historial");
+const lista = $("historial-lista");
+const boton = $("boton-voz");
+const formulario = $("formulario");
+const caja = $("caja-texto");
+
+let escuchando = false;
+let estadoRepro = "listo";
+let inicioSesion = null;
+
+function pintarEstado() {
+  let texto = "Listo";
+  let clase = "";
+  if (escuchando) { texto = "Te escucho"; clase = "escuchando"; }
+  else if (estadoRepro === "pensando") { texto = "Pensando…"; clase = "pensando"; }
+  else if (estadoRepro === "hablando") { texto = "El tutor está hablando"; clase = "hablando"; }
+  estadoVoz.textContent = texto;
+  estadoVoz.className = `estado-voz ${clase}`;
+  boton.classList.toggle("activo", escuchando);
+  boton.setAttribute("aria-pressed", String(escuchando));
+}
+
+function subtitulo(texto, esMuletilla) {
+  if (subActual.dataset.texto && subActual.dataset.muletilla !== "1") {
+    subPrevio.textContent = subActual.dataset.texto;
+    subPrevio.hidden = false;
+  }
+  subActual.dataset.texto = texto;
+  subActual.dataset.muletilla = esMuletilla ? "1" : "0";
+  subActual.textContent = "";
+  if (esMuletilla) {
+    const et = document.createElement("span");
+    et.className = "etiqueta-muletilla";
+    et.textContent = "muletilla";
+    subActual.append(et, " ");
+  }
+  subActual.append(texto);
+  subActual.classList.toggle("muletilla", esMuletilla);
+}
+
+function mostrarParcial(texto) {
+  subActual.dataset.texto = "";
+  subActual.dataset.muletilla = "0";
+  subActual.classList.remove("muletilla");
+  subActual.textContent = texto;
+}
+
+const reproductor = new Reproductor({
+  aplicar,
+  alEstado: (e) => { estadoRepro = e; pintarEstado(); },
+  alFrase: subtitulo,
+});
+
+function agregarEntrada({ quien, texto }) {
+  const li = document.createElement("li");
+  li.className = quien === "tu" ? "tu" : "tutor";
+  const q = document.createElement("strong");
+  q.textContent = quien === "tu" ? "Tú" : "Tutor";
+  const p = document.createElement("span");
+  p.textContent = texto;
+  li.append(q, p);
+  lista.append(li);
+  lista.scrollTop = lista.scrollHeight;
+}
+
+function pintarReloj() {
+  if (inicioSesion == null) { reloj.textContent = "00:00"; return; }
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - inicioSesion));
+  const h = Math.floor(s / 3600);
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  reloj.textContent = h ? `${h}:${m}:${ss}` : `${m}:${ss}`;
+}
+setInterval(pintarReloj, 1000);
+
+function mostrarAviso(nivel, texto) {
+  aviso.hidden = false;
+  aviso.className = `aviso ${nivel === "error" ? "error" : "info"}`;
+  avisoTexto.textContent = texto;
+}
+$("aviso-cerrar").addEventListener("click", () => { aviso.hidden = true; });
+
+function ponerHistorial(abierto) {
+  panel.hidden = !abierto;
+  $("boton-historial").setAttribute("aria-expanded", String(abierto));
+}
+$("boton-historial").addEventListener("click", () => ponerHistorial(panel.hidden));
+$("historial-cerrar").addEventListener("click", () => ponerHistorial(false));
+
+let conexion = null;
+const enviar = (obj) => (conexion ? conexion.enviar(obj) : false);
+
+function interrumpirSiHaceFalta() {
+  if (estadoRepro !== "listo") {
+    enviar({ tipo: "interrumpir", ultima_frase: reproductor.interrumpir() });
+  }
+}
+
+function alMensaje(msg) {
+  switch (msg.tipo) {
+    case "turno_inicio": case "frase": case "dibujo": case "muletilla": case "turno_fin":
+      reproductor.recibir(msg);
+      break;
+    case "historial":
+      lista.textContent = "";
+      msg.entradas.forEach(agregarEntrada);
+      break;
+    case "historial_agregar":
+      agregarEntrada(msg.entrada);
+      break;
+    case "sesion":
+      inicioSesion = msg.inicio;
+      pintarReloj();
+      break;
+    case "aviso":
+      mostrarAviso(msg.nivel, msg.texto);
+      break;
+    default:
+      aplicar(msg); // mensajes del hub (snapshot, plan, elemento, ...)
+  }
+}
+
+formulario.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const texto = caja.value.trim();
+  if (!texto) return;
+  interrumpirSiHaceFalta();
+  enviar({ tipo: "mensaje", texto, origen: "texto" });
+  caja.value = "";
+});
+
+iniciarVoz({
+  boton,
+  alEmpezar: () => {
+    escuchando = true;
+    pintarEstado();
+    interrumpirSiHaceFalta();
+  },
+  alParcial: mostrarParcial,
+  alTerminar: (t) => {
+    escuchando = false;
+    pintarEstado();
+    if (t.trim()) enviar({ tipo: "mensaje", texto: t, origen: "voz" });
+  },
+});
 
 function cuandoListo(fn) {
   // KaTeX y Plotly se cargan con `defer`; esperamos a que existan.
@@ -9,10 +163,11 @@ function cuandoListo(fn) {
   else setTimeout(() => cuandoListo(fn), 50);
 }
 
-cuandoListo(() =>
-  conectar(aplicar, (ok) => {
-    estado.textContent = ok ? "Conectado" : "Reconectando…";
-    estado.classList.toggle("conectado", ok);
-    estado.classList.toggle("desconectado", !ok);
-  })
-);
+cuandoListo(() => {
+  conexion = conectar(alMensaje, (ok) => {
+    estadoConexion.textContent = ok ? "Conectado" : "Reconectando…";
+    estadoConexion.classList.toggle("conectado", ok);
+    estadoConexion.classList.toggle("desconectado", !ok);
+  });
+});
+pintarEstado();

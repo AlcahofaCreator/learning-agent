@@ -16,7 +16,12 @@
 <body>
   <header class="barra">
     <span class="marca">learning-agent</span>
-    <span id="estado" class="estado desconectado">Conectando…</span>
+    <span id="estado-voz" class="estado-voz" aria-live="polite">Listo</span>
+    <div class="derecha">
+      <span id="reloj" class="reloj" title="Tiempo de sesión">00:00</span>
+      <button id="boton-historial" type="button" class="control" aria-expanded="false" aria-controls="historial">Conversación</button>
+      <span id="estado" class="estado desconectado">Conectando…</span>
+    </div>
   </header>
   <div class="hoja">
     <aside class="plan" aria-label="Plan de la clase">
@@ -26,5 +31,29 @@
     </aside>
     <main id="elementos" class="elementos" aria-live="polite"></main>
   </div>
+  <aside id="historial" class="historial" aria-label="Conversación" hidden>
+    <div class="historial-cab">
+      <h2>Conversación</h2>
+      <button id="historial-cerrar" type="button" class="control" aria-label="Cerrar la conversación">Cerrar</button>
+    </div>
+    <ol id="historial-lista" class="historial-lista"></ol>
+  </aside>
+  <footer class="inferior">
+    <div id="aviso" class="aviso info" role="status" aria-live="polite" hidden>
+      <span id="aviso-texto"></span>
+      <button id="aviso-cerrar" type="button" class="control" aria-label="Cerrar el aviso">Cerrar</button>
+    </div>
+    <div class="subtitulos" aria-live="polite" aria-label="Subtítulos">
+      <p id="sub-previo" class="sub-previo" hidden></p>
+      <p id="sub-actual" class="sub-actual"></p>
+    </div>
+    <div class="entrada">
+      <button id="boton-voz" type="button" class="boton-voz" aria-pressed="false">Mantén presionado para hablar (o Espacio)</button>
+      <form id="formulario" class="formulario" autocomplete="off">
+        <input id="caja-texto" type="text" placeholder="O escribe aquí tu mensaje" aria-label="Escribe tu mensaje">
+        <button type="submit" class="control">Enviar</button>
+      </form>
+    </div>
+  </footer>
 </body>
 </html>

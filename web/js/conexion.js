@@ -1,8 +1,10 @@
 // WebSocket con reconexión (espera creciente 0.5 s → máx. 5 s).
+// Devuelve { enviar(obj) }: manda JSON si el socket está abierto.
 export function conectar(onMensaje, onEstado) {
   let espera = 500;
+  let ws = null;
   const abrir = () => {
-    const ws = new WebSocket(`ws://${location.host}/ws`);
+    ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => { espera = 500; onEstado(true); };
     ws.onmessage = (e) => onMensaje(JSON.parse(e.data));
     ws.onclose = () => {
@@ -13,4 +15,13 @@ export function conectar(onMensaje, onEstado) {
     ws.onerror = () => ws.close();
   };
   abrir();
+  return {
+    enviar(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return true;
+      }
+      return false;
+    },
+  };
 }
