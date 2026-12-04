@@ -16,7 +16,7 @@ CATALOGO: dict[str, list[str]] = {
     "arranque": [
         "Déjame pensarlo tantito.",
         "Va, a ver…",
-        "Mmm, buena pregunta.",
+        "Mmm, déjame ver.",
         "Okey, vamos a verlo.",
     ],
     # mientras corre una herramienta o un subagente
@@ -24,7 +24,7 @@ CATALOGO: dict[str, list[str]] = {
         "Dame un segundo, lo estoy calculando.",
         "Ahorita lo saco.",
         "Ya casi, un momento.",
-        "Estoy revisando los números.",
+        "Un momentito, ya casi lo tengo.",
     ],
 }
 
