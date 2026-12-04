@@ -61,7 +61,12 @@ def main() -> None:
     ap.add_argument("--api-key-source", default="none")
     ap.add_argument("--mcp-url")
     a, _ = ap.parse_known_args()
-    guion = json.loads(a.guion)
+    # "@ruta" lee el guion de un archivo (útil para TUTOR_COMANDO_CLAUDE)
+    if a.guion.startswith("@"):
+        with open(a.guion[1:], encoding="utf-8") as f:
+            guion = json.load(f)
+    else:
+        guion = json.loads(a.guion)
 
     entrada: queue.Queue = queue.Queue()
 

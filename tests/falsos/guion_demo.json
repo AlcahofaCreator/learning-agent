@@ -1,0 +1,19 @@
+[
+  [
+    {"texto": "Va, empecemos con la distribución normal. Es la famosa campana de Gauss. Te escribo su fórmula en el pizarrón.", "trozos": 6},
+    {"herramienta": "formula", "args": {"id": "f-normal", "latex": "f(x) = \\frac{1}{\\sigma\\sqrt{2\\pi}} e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}}", "titulo": "Densidad normal"}},
+    {"texto": "Aquí mu es la media y sigma la desviación estándar. ¿Se ve bien en el pizarrón?", "trozos": 4}
+  ],
+  [
+    {"texto": "Perfecto. Ahora te dibujo la campana para que veas el área entre menos uno y uno, que es aproximadamente el sesenta y ocho por ciento.", "trozos": 6},
+    {"herramienta": "grafica_2d", "args": {"id": "g-normal", "funciones": [{"expr": "exp(-x^2/2)/sqrt(2*pi)", "etiqueta": "N(0,1)"}], "dominio": [-4, 4], "sombrear": {"indice": 0, "desde": -1, "hasta": 1}, "titulo": "Área entre -1 y 1"}},
+    {"texto": "Lo sombreado es la probabilidad de caer a una desviación estándar de la media. Si te vas a dos desviaciones, ya es casi el noventa y cinco por ciento. Y a tres, prácticamente todo: noventa y nueve punto siete. Esa es la regla empírica.", "trozos": 10}
+  ],
+  [
+    {"espera": 3},
+    {"texto": "Listo, ya lo pensé. Vamos con un ejercicio: si las estaturas tienen media ciento setenta y desviación diez, ¿qué porcentaje mide entre ciento sesenta y ciento ochenta?", "trozos": 6}
+  ],
+  [
+    {"eco": true}
+  ]
+]
