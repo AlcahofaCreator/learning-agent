@@ -5,10 +5,12 @@ export function temaActual() {
   return document.documentElement.dataset.tema === "oscuro" ? "oscuro" : "claro";
 }
 
+// El botón es un ícono (luna en oscuro, sol en claro; el CSS los cambia según data-tema):
+// aquí solo se pone lo que hace al tocarlo, para lectores de pantalla y como tooltip.
 function pintarBoton(boton) {
-  const oscuro = temaActual() === "oscuro";
-  boton.textContent = oscuro ? "Modo claro" : "Modo oscuro";
-  boton.setAttribute("aria-pressed", String(oscuro));
+  const etiqueta = temaActual() === "oscuro" ? "Cambiar a modo claro" : "Cambiar a modo oscuro";
+  boton.setAttribute("aria-label", etiqueta);
+  boton.title = etiqueta;
 }
 
 export function iniciarTema(boton) {

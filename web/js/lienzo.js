@@ -95,7 +95,11 @@ export function acomodar(elementos, altoUtil, separacion = SEPARACION) {
 
 // ---------------------------------------------------------------- cámara (DOM)
 
-const MARGEN = { arriba: 32, derecha: 32, abajo: 88, izquierda: 32 }; // abajo: los controles
+// Márgenes de la cámara sin `cubiertas` (fijos). Con `cubiertas`, arriba y abajo salen de
+// las burbujas que tapan el tablero (ver _margenes) y los lados quedan en LADO.
+const MARGEN = { arriba: 32, derecha: 32, abajo: 88, izquierda: 32 };
+const LADO = 32;
+const AIRE = 16; // entre una burbuja y lo que la cámara encuadra
 const ESCALA_MIN = 0.2;
 const ESCALA_MAX = 2.5;
 const PASO_ZOOM = 1.25;
@@ -108,10 +112,15 @@ const suave = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2)
 const sinMovimiento = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const cuadro = (frame) => new Promise((r) => requestAnimationFrame(() => r(frame)));
 const claveRect = (r) => (r ? `${r.x},${r.y},${r.w},${r.h}` : "");
+const claveMargen = (m) => `${m.arriba},${m.derecha},${m.abajo},${m.izquierda}`;
+const mismaCam = (a, b) => a && b && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.s - b.s) < 1e-4;
 
 export class Lienzo {
-  constructor({ vista, mundo, acercar, alejar, verTodo, volver, nivel }) {
+  // `cubiertas`: elementos que flotan sobre la vista (las burbujas de vidrio). La cámara
+  // encuadra en el espacio libre entre las de arriba y las de abajo.
+  constructor({ vista, mundo, acercar, alejar, verTodo, volver, nivel, cubiertas = null }) {
     this.vista = vista;
+    this.cubiertas = cubiertas && cubiertas.length ? [...cubiertas] : null;
     this.mundo = mundo;
     this.botonVolver = volver;
     this.nivel = nivel;
@@ -129,13 +138,30 @@ export class Lienzo {
     this.cam = this._origen();
 
     this.obs = new ResizeObserver(() => this.acomodar());
-    // Si cambia el tamaño de la vista (p. ej. la barra inferior crece): si hay un centrado
-    // en curso se redirige suave al nuevo destino; si no, se ajusta de inmediato.
+    // Si cambia el tamaño de la vista (la ventana): si hay un centrado en curso se redirige
+    // suave al nuevo destino; si no, se ajusta de inmediato.
     this.obsVista = new ResizeObserver(() => {
       if (this.siguiendo && this.enfocado) this._centrar(this.enfocado.id, this.raf !== 0);
       else this._pintar();
     });
     this.obsVista.observe(vista);
+    // Si una burbuja cambia de tamaño (un aviso, subtítulos de 2 líneas, la caja de texto)
+    // y con eso lo enfocado quedaría debajo, se recentra con animación (si ya va en camino
+    // al mismo destino, no se reinicia). Si se sigue viendo completo, no se mueve: así la tarjeta
+    // no "brinca" cada vez que los subtítulos pasan de una línea a dos.
+    if (this.cubiertas) {
+      this.margenVisto = claveMargen(this._margenes());
+      this.obsCubiertas = new ResizeObserver(() => {
+        const m = this._margenes();
+        const clave = claveMargen(m);
+        if (clave === this.margenVisto) return;
+        this.margenVisto = clave;
+        if (this.siguiendo && this.enfocado && !this._libre(this.enfocado.id, m)) {
+          this._centrar(this.enfocado.id, true);
+        }
+      });
+      for (const c of this.cubiertas) this.obsCubiertas.observe(c);
+    }
 
     acercar.addEventListener("click", () => this._zoomBoton(PASO_ZOOM));
     alejar.addEventListener("click", () => this._zoomBoton(1 / PASO_ZOOM));
@@ -157,7 +183,8 @@ export class Lienzo {
     if (this.altoUtil > 0) return this.altoUtil;
     // Si la primera medida sale muy chica, se guarda la de omisión: así los acomodos
     // siguientes no reordenan las columnas.
-    const alto = this.vista.clientHeight - MARGEN.arriba - MARGEN.abajo;
+    const m = this._margenes();
+    const alto = this.vista.clientHeight - m.arriba - m.abajo; // entre las burbujas de arriba y las de abajo
     this.altoUtil = alto >= 240 ? alto : ALTO_POR_OMISION;
     return this.altoUtil;
   }
@@ -263,19 +290,53 @@ export class Lienzo {
 
   // --- cámara --------------------------------------------------------------
 
-  _origen() {
-    return { x: MARGEN.izquierda, y: MARGEN.arriba, s: 1 };
+  // Márgenes de la vista que quedan libres de burbujas (px). Arriba: el borde inferior de
+  // las burbujas de la mitad superior + AIRE; abajo: lo que ocupan las de la mitad inferior
+  // + AIRE. Las ocultas (aviso cerrado, "Volver a lo último" sin pausa) no cuentan.
+  _margenes() {
+    if (!this.cubiertas) return MARGEN;
+    const caja = this.vista.getBoundingClientRect();
+    const mitad = caja.top + caja.height / 2;
+    let arriba = LADO;
+    let abajo = LADO;
+    for (const c of this.cubiertas) {
+      const r = c.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (r.top + r.height / 2 < mitad) arriba = Math.max(arriba, r.bottom - caja.top + AIRE);
+      else abajo = Math.max(abajo, caja.bottom - r.top + AIRE);
+    }
+    return { arriba: Math.round(arriba), derecha: LADO, abajo: Math.round(abajo), izquierda: LADO };
   }
 
-  // Cámara que muestra `r` completo y centrado: escala 1 si cabe; si no, lo justo menos.
-  _encuadre(r) {
+  // ¿`id` se ve completo en el espacio libre con la cámara a la que se va (o la actual)?
+  _libre(id, m = this._margenes()) {
+    const r = this.rects.get(id);
+    if (!r) return true;
+    const { x, y, s } = this.raf ? this.destino : this.cam;
     const W = this.vista.clientWidth;
     const H = this.vista.clientHeight;
-    const aw = Math.max(80, W - MARGEN.izquierda - MARGEN.derecha);
-    const ah = Math.max(80, H - MARGEN.arriba - MARGEN.abajo);
+    const izq = x + r.x * s;
+    const arr = y + r.y * s;
+    return izq >= m.izquierda - 1 && arr >= m.arriba - 1
+      && izq + r.w * s <= W - m.derecha + 1 && arr + r.h * s <= H - m.abajo + 1;
+  }
+
+  _origen() {
+    const m = this._margenes();
+    return { x: m.izquierda, y: m.arriba, s: 1 };
+  }
+
+  // Cámara que muestra `r` completo y centrado en el espacio libre: escala 1 si cabe; si
+  // no, lo justo menos.
+  _encuadre(r) {
+    const m = this._margenes();
+    const W = this.vista.clientWidth;
+    const H = this.vista.clientHeight;
+    const aw = Math.max(80, W - m.izquierda - m.derecha);
+    const ah = Math.max(80, H - m.arriba - m.abajo);
     const s = limitar(Math.min(1, aw / (r.w || 1), ah / (r.h || 1)));
-    const cx = MARGEN.izquierda + aw / 2;
-    const cy = MARGEN.arriba + ah / 2;
+    const cx = m.izquierda + aw / 2;
+    const cy = m.arriba + ah / 2;
     return { s, x: cx - (r.x + r.w / 2) * s, y: cy - (r.y + r.h / 2) * s };
   }
 
@@ -285,7 +346,10 @@ export class Lienzo {
     if (!r) return;
     this.enfocado = { id, clave: claveRect(r) };
     const destino = this._encuadre(r);
-    if (animado) this._animar(destino);
+    if (animado) {
+      if (mismaCam(this.raf ? this.destino : this.cam, destino)) return; // ya está o ya va
+      this._animar(destino);
+    }
     else { cancelAnimationFrame(this.raf); this.raf = 0; this.cam = destino; this._pintar(); }
   }
 
@@ -338,7 +402,10 @@ export class Lienzo {
   _zoomBoton(factor) {
     const base = this.raf ? this.destino : this.cam; // dos clics seguidos se acumulan
     this._pausar();
-    this._animar(this._zoomEn(factor, this.vista.clientWidth / 2, this.vista.clientHeight / 2, base), 200);
+    const m = this._margenes(); // zoom alrededor del centro del espacio libre
+    const px = m.izquierda + (this.vista.clientWidth - m.izquierda - m.derecha) / 2;
+    const py = m.arriba + (this.vista.clientHeight - m.arriba - m.abajo) / 2;
+    this._animar(this._zoomEn(factor, px, py, base), 200);
   }
 
   _mover(dx, dy) {
@@ -372,7 +439,7 @@ export class Lienzo {
     v.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.arrastre) return;
       const t = e.target;
-      if (t.closest(".lienzo, .controles-pizarra, button, input, a")) return;
+      if (t.closest(".lienzo, .burbuja, button, input, a")) return; // las burbujas no son hijas, por si acaso
       if (t.closest(".katex, .pasos li, .error-latex")) return; // texto seleccionable (copiar fórmulas)
       const kd = t.closest(".katex-display");
       if (kd && kd.scrollWidth > kd.clientWidth + 1) return; // fórmula con barra de desplazamiento

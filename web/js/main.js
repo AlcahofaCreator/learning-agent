@@ -17,6 +17,8 @@ const lista = $("historial-lista");
 const boton = $("boton-voz");
 const formulario = $("formulario");
 const caja = $("caja-texto");
+const botonEscribir = $("boton-escribir");
+const etiquetaVoz = boton.querySelector(".boton-voz-texto") || boton;
 iniciarTema($("boton-tema"));
 
 let escuchando = false;
@@ -34,7 +36,7 @@ function pintarEstado() {
   boton.classList.toggle("activo", escuchando);
   boton.setAttribute("aria-pressed", String(escuchando));
   if (!boton.disabled) {
-    boton.textContent = escuchando ? "Te escucho… suelta para enviar" : "Mantén presionado Espacio para hablar";
+    etiquetaVoz.textContent = escuchando ? "Te escucho… suelta" : "Hablar (Espacio)";
   }
   if (escuchando) {
     if (!guardado) {
@@ -126,7 +128,8 @@ setInterval(pintarReloj, 1000);
 
 function mostrarAviso(nivel, texto) {
   aviso.hidden = false;
-  aviso.className = `aviso ${nivel === "error" ? "error" : "info"}`;
+  aviso.classList.toggle("error", nivel === "error");
+  aviso.classList.toggle("info", nivel !== "error");
   avisoTexto.textContent = texto;
 }
 $("aviso-cerrar").addEventListener("click", () => { aviso.hidden = true; });
@@ -137,6 +140,38 @@ function ponerHistorial(abierto) {
 }
 $("boton-historial").addEventListener("click", () => ponerHistorial(panel.hidden));
 $("historial-cerrar").addEventListener("click", () => ponerHistorial(false));
+
+// Plan: la burbuja de arriba muestra los pasos; "1/3" despliega el plan completo.
+// Se cierra con el mismo botón, con Escape o con un clic fuera.
+const botonPlan = $("boton-plan");
+const panelPlan = $("plan-panel");
+function ponerPlan(abierto) {
+  panelPlan.hidden = !abierto;
+  botonPlan.setAttribute("aria-expanded", String(abierto));
+}
+botonPlan.addEventListener("click", () => ponerPlan(panelPlan.hidden));
+document.addEventListener("pointerdown", (e) => {
+  if (!panelPlan.hidden && !panelPlan.contains(e.target) && !botonPlan.contains(e.target)) ponerPlan(false);
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !panelPlan.hidden) ponerPlan(false);
+});
+
+// Escribir: el botón de teclado despliega la caja dentro de la burbuja de voz y la enfoca.
+// Se repliega al enviar o con Escape si está vacía; al replegarse la caja suelta el foco
+// para que Espacio vuelva a ser "hablar". Sin voz en el navegador se queda abierta.
+let formularioFijo = false;
+function ponerFormulario(abierto, enfocar = abierto) {
+  if (!abierto && formularioFijo) { caja.blur(); return; }
+  formulario.hidden = !abierto;
+  botonEscribir.setAttribute("aria-expanded", String(abierto));
+  if (abierto && enfocar) caja.focus();
+  else if (!abierto) caja.blur();
+}
+botonEscribir.addEventListener("click", () => ponerFormulario(formulario.hidden));
+caja.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !caja.value.trim()) { e.preventDefault(); ponerFormulario(false); }
+});
 
 // Tras un clic el botón conserva el foco y Espacio lo "pulsaría" en vez de hablar: se le quita.
 document.querySelectorAll("button").forEach((b) => {
@@ -183,7 +218,7 @@ formulario.addEventListener("submit", (e) => {
   interrumpirSiHaceFalta();
   if (enviar({ tipo: "mensaje", texto, origen: "texto" })) {
     caja.value = "";
-    caja.blur(); // así Espacio vuelve a ser "mantener para hablar"
+    ponerFormulario(false); // se repliega y suelta el foco: Espacio vuelve a ser "hablar"
     marcarEnviado(texto);
   } else {
     mostrarAviso("error", "Sin conexión con el tutor; reintentando… Tu mensaje sigue en la caja de texto.");
@@ -199,6 +234,7 @@ iniciarVoz({
   },
   alParcial: mostrarParcial,
   alError: (texto) => mostrarAviso("error", texto),
+  alDesactivar: () => { formularioFijo = true; ponerFormulario(true, false); },
   alTerminar: (t) => {
     escuchando = false;
     pintarEstado();
@@ -218,6 +254,7 @@ cuandoListo(() => {
   conexion = conectar(alMensaje, (ok) => {
     if (ok) reproductor.reiniciar(); // el servidor pudo reiniciarse: turnos desde cero
     estadoConexion.textContent = ok ? "Conectado" : "Reconectando…";
+    estadoConexion.title = estadoConexion.textContent; // solo se ve el punto de color
     estadoConexion.classList.toggle("conectado", ok);
     estadoConexion.classList.toggle("desconectado", !ok);
   });

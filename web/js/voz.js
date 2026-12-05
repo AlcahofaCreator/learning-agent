@@ -4,15 +4,18 @@
 // en silencio y se sigue acumulando el texto.
 const MAX_REINICIOS = 5;
 
-export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = () => {} }) {
+export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = () => {}, alDesactivar = () => {} }) {
   const API = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const desactivar = (texto) => {
+  // El texto va en su <span> para no borrar el ícono del micrófono; el detalle, en el tooltip.
+  const desactivar = (texto, detalle) => {
     boton.disabled = true;
     boton.setAttribute("aria-disabled", "true");
-    boton.textContent = texto;
+    (boton.querySelector(".boton-voz-texto") || boton).textContent = texto;
+    boton.title = detalle;
+    alDesactivar();
   };
   if (!API) {
-    desactivar("Voz no disponible en este navegador; escribe tu mensaje");
+    desactivar("Sin voz en este navegador", "Voz no disponible en este navegador; escribe tu mensaje con el botón de teclado");
     return { activo: false };
   }
 
@@ -61,7 +64,7 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = 
       fatal = true;
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         bloqueado = true;
-        desactivar("Sin permiso de micrófono; escribe tu mensaje");
+        desactivar("Sin permiso de micrófono", "Sin permiso de micrófono; escribe tu mensaje con el botón de teclado");
       } else {
         alError(`No pude usar el micrófono (error: ${e.error}). Escribe tu mensaje o vuelve a intentar.`);
       }

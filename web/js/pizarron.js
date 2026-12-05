@@ -16,6 +16,8 @@ const lienzo = new Lienzo({
   verTodo: porId("boton-ver-todo"),
   volver: porId("boton-volver"),
   nivel: porId("nivel-zoom"),
+  // Las burbujas que tapan el tablero: la cámara deja libre lo que cubren.
+  cubiertas: [...document.querySelectorAll("[data-cubierta]")],
 });
 
 const BASE_PLOTLY = {
@@ -183,27 +185,53 @@ function ponerElemento(el) {
   lienzo.enfocar(el.id, listo);
 }
 
+// El plan se ve arriba como pasos (título suave, puntitos, sección actual y "i/n") y
+// completo en el panel que despliega ese botón.
 function pintarPlan(plan, actual) {
   const titulo = document.getElementById("plan-titulo");
   const lista = document.getElementById("plan-secciones");
   const vacio = document.getElementById("plan-vacio");
+  const puntos = document.getElementById("plan-puntos");
+  const enCurso = document.getElementById("plan-actual");
+  const boton = document.getElementById("boton-plan");
+  const contador = boton?.querySelector(".plan-contador");
+  const tituloPanel = document.querySelector(".plan-panel-titulo");
   lista.replaceChildren();
-  if (!plan) {
-    titulo.textContent = "Sin clase todavía";
-    vacio.hidden = false;
-    return;
+  puntos?.replaceChildren();
+  const secciones = plan ? plan.secciones : [];
+  const nombre = plan ? plan.titulo : "Sin clase todavía";
+  titulo.textContent = nombre;
+  titulo.title = plan ? nombre : "";
+  if (tituloPanel) tituloPanel.textContent = nombre;
+  vacio.hidden = secciones.length > 0;
+  const idxActual = secciones.findIndex((s) => s.id === actual);
+  const i0 = Math.max(0, idxActual); // sin sección marcada: la primera
+  const hay = secciones.length > 0;
+  if (puntos) puntos.hidden = !hay;
+  if (contador) {
+    contador.hidden = !hay;
+    contador.textContent = hay ? `${i0 + 1}/${secciones.length}` : "";
   }
-  titulo.textContent = plan.titulo;
-  vacio.hidden = plan.secciones.length > 0;
-  const idxActual = plan.secciones.findIndex((s) => s.id === actual);
-  plan.secciones.forEach((s, i) => {
+  if (enCurso) {
+    enCurso.hidden = !hay;
+    enCurso.textContent = hay ? secciones[i0].titulo : "";
+    enCurso.title = enCurso.textContent;
+  }
+  if (boton) {
+    const etiqueta = hay
+      ? `Ver el plan de la clase (sección ${i0 + 1} de ${secciones.length})`
+      : "Ver el plan de la clase";
+    boton.setAttribute("aria-label", etiqueta);
+    boton.title = etiqueta;
+  }
+  secciones.forEach((s, i) => {
     const li = document.createElement("li");
     if (i === idxActual) li.className = "actual";
     else if (idxActual >= 0 && i < idxActual) li.className = "pasada";
-    const nombre = document.createElement("span");
-    nombre.className = "sec-titulo";
-    nombre.textContent = s.titulo;
-    li.append(nombre);
+    const nombreSec = document.createElement("span");
+    nombreSec.className = "sec-titulo";
+    nombreSec.textContent = s.titulo;
+    li.append(nombreSec);
     if (s.objetivo) {
       const obj = document.createElement("span");
       obj.className = "sec-objetivo";
@@ -211,6 +239,11 @@ function pintarPlan(plan, actual) {
       li.append(obj);
     }
     lista.append(li);
+    if (puntos) {
+      const p = document.createElement("span");
+      p.className = i < i0 ? "pasada" : i === i0 ? "actual" : "";
+      puntos.append(p);
+    }
   });
 }
 
