@@ -147,12 +147,17 @@ async def test_reemplazo_sin_posicion_la_conserva_y_con_posicion_la_cambia():
     assert snap[2]["posicion"] == {"relativo_a": "c", "lado": "abajo"}
 
 
-async def test_borrar_referenciado_deja_dependientes():
+async def test_borrar_referenciado_suelta_a_los_dependientes():
     hub = PizarronHub()
     await hub.poner(_f("a"))
     await hub.poner(_f("b", posicion=Posicion(relativo_a="a", lado="abajo")))
     await hub.borrar("a")
-    assert hub.snapshot()["elementos"][0]["posicion"] == {"relativo_a": "a", "lado": "abajo"}
+    assert hub.snapshot()["elementos"][0]["posicion"] is None
+    # Reusar el id «a» después no le pega «b» ni lo bloquea como ciclo.
+    await hub.poner(_f("a", posicion=Posicion(relativo_a="b", lado="abajo")))
+    snap = {e["id"]: e for e in hub.snapshot()["elementos"]}
+    assert snap["b"]["posicion"] is None
+    assert snap["a"]["posicion"] == {"relativo_a": "b", "lado": "abajo"}
 
 
 async def test_ciclo_directo_y_de_dos_pasos_se_rechazan_sin_tocar_estado():

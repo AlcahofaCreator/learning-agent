@@ -124,9 +124,7 @@ class PizarronHub:
         elif datos["id"] in self._elementos:
             # Reemplazar sin posición nueva conserva la que ya tenía.
             datos["posicion"] = self._elementos[datos["id"]].get("posicion")
-        # Reemplazar conserva el orden de inserción. Si luego se borra el elemento
-        # referenciado, los dependientes quedan tal cual: la página trata una
-        # referencia ausente como «sin posición».
+        # Reemplazar conserva el orden de inserción.
         self._elementos[datos["id"]] = datos
         return await self._emitir({"tipo": "elemento", "elemento": datos}, difundir)
 
@@ -137,6 +135,11 @@ class PizarronHub:
     async def borrar(self, id: str, *, difundir: bool = True) -> dict:
         self._existe(id)
         del self._elementos[id]
+        # Los que dependían de él quedan «sin posición» (la página ya los acomoda solos);
+        # así, si luego se reusa el id para otra cosa, no se le pegan.
+        for e in self._elementos.values():
+            if (e.get("posicion") or {}).get("relativo_a") == id:
+                e["posicion"] = None
         return await self._emitir({"tipo": "borrar", "id": id}, difundir)
 
     async def limpiar(self, *, difundir: bool = True) -> dict:

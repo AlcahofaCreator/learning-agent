@@ -219,7 +219,7 @@ body {
 }
 
 /* los pasos se leen de izquierda a derecha, junto a su número */
-.pasos .katex-display { margin: 0.2rem 0; text-align: left; }
+.pasos .katex-display { margin: 0.2rem 0; text-align: left; overflow-x: auto; overflow-y: hidden; } /* un paso largo no se sale de su tarjeta */
 .pasos .katex-display > .katex { text-align: left; }
 
 /* ---- voz: encabezado ---- */

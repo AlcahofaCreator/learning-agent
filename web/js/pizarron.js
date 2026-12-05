@@ -147,11 +147,18 @@ function dibujarGrafica(t, el) {
   return new Promise((listo) =>
     requestAnimationFrame(() => {
       Promise.resolve()
-        .then(() => Plotly.react(div, el.figura.data, layout, { responsive: true, displaylogo: false }))
+        .then(() => div.isConnected && Plotly.react(div, el.figura.data, layout, { responsive: true, displaylogo: false }))
         .catch((e) => console.error(e))
         .then(() => listo());
     })
   );
+}
+
+// Libera las gráficas de Plotly dentro de `nodo` (su listener de resize y, en 3D, su
+// contexto WebGL) antes de quitarlas del pizarrón; si no, se acumulan en una clase larga.
+function soltarGraficas(nodo) {
+  if (!nodo || !window.Plotly) return;
+  for (const div of nodo.querySelectorAll(".lienzo")) Plotly.purge(div);
 }
 
 // {t: la tarjeta, listo: promesa que se cumple cuando terminó de dibujarse}
@@ -167,7 +174,10 @@ function renderizar(el, animar) {
 function ponerElemento(el) {
   const { t, listo } = renderizar(el, true);
   const vieja = contenedor().querySelector(`[data-id="${CSS.escape(el.id)}"]`);
-  if (vieja) vieja.replaceWith(t);
+  if (vieja) {
+    soltarGraficas(vieja);
+    vieja.replaceWith(t);
+  }
   else contenedor().append(t);
   lienzo.acomodar();
   lienzo.enfocar(el.id, listo);
@@ -217,6 +227,7 @@ export function aplicar(msg) {
   switch (msg.tipo) {
     case "snapshot": {
       pintarPlan(msg.plan, msg.seccion_actual);
+      soltarGraficas(contenedor());
       const hechos = msg.elementos.map((el) => renderizar(el, false));
       contenedor().replaceChildren(...hechos.map((h) => h.t));
       lienzo.acomodar();
@@ -234,10 +245,15 @@ export function aplicar(msg) {
       resaltar(msg.id);
       break;
     case "borrar":
-      contenedor().querySelector(`[data-id="${CSS.escape(msg.id)}"]`)?.remove();
+    {
+      const t = contenedor().querySelector(`[data-id="${CSS.escape(msg.id)}"]`);
+      soltarGraficas(t);
+      t?.remove();
+    }
       lienzo.acomodar(); // los que dependían de él se acomodan solos
       break;
     case "limpiar":
+      soltarGraficas(contenedor());
       contenedor().replaceChildren();
       lienzo.reiniciar();
       break;
