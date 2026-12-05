@@ -1,9 +1,9 @@
 """Pronunciación de letras griegas y símbolos para la voz (nunca para los subtítulos).
 
-Dalia lee "mu" a la española; en el salón de clases de México se dice "miu". Este módulo
+Dalia lee "mu" a la española; en el salón de clases de México se dice "miu"; escrito "mi-u", Dalia lo pronuncia claro. Este módulo
 sustituye, justo antes de sintetizar, los nombres y signos que suenan mal por una escritura
 que el motor lee bien. Se pueden agregar o cambiar sustituciones en `<datos>/pronunciaciones.json`
-(un objeto plano, p. ej. `{"mu": "miu"}`).
+(un objeto plano, p. ej. `{"mu": "mi-u"}`).
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ registro = logging.getLogger(__name__)
 # griegas Unicode y símbolos (en cualquier lugar, distinguiendo mayúsculas: Σ ≠ σ).
 BASE: dict[str, str] = {
     # nombres en escritura latina
-    "alpha": "alfa", "theta": "teta", "mu": "miu", "nu": "niu", "xi": "csi", "rho": "ro",
+    "alpha": "alfa", "theta": "teta", "mu": "mi-u", "nu": "ni-u", "xi": "csi", "rho": "ro",
     "phi": "fi", "chi": "ji", "upsilon": "ípsilon", "kappa": "capa", "epsilon": "épsilon",
     # letras Unicode
     "α": "alfa", "β": "beta", "γ": "gamma", "δ": "delta", "ε": "épsilon", "θ": "teta",
-    "κ": "capa", "λ": "lambda", "μ": "miu", "ν": "niu", "ξ": "csi", "π": "pi", "ρ": "ro",
+    "κ": "capa", "λ": "lambda", "μ": "mi-u", "ν": "ni-u", "ξ": "csi", "π": "pi", "ρ": "ro",
     "σ": "sigma", "τ": "tau", "υ": "ípsilon", "φ": "fi", "χ": "ji", "ψ": "psi", "ω": "omega",
     "Σ": "sumatoria", "Δ": "delta mayúscula",
     # símbolos

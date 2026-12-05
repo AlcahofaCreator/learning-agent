@@ -7,13 +7,13 @@ from tutor.voz.tts import AlmacenAudio, Voz
 
 
 def test_letras_griegas_con_nombre_latino():
-    assert pronunciar("La media es mu y nu grados") == "La media es miu y niu grados"
+    assert pronunciar("La media es mu y nu grados") == "La media es mi-u y ni-u grados"
     assert pronunciar("xi, rho, phi, chi") == "csi, ro, fi, ji"
     assert pronunciar("upsilon kappa theta alpha") == "ípsilon capa teta alfa"
 
 
 def test_mayusculas_y_minusculas():
-    assert pronunciar("Mu y MU") == "miu y miu"
+    assert pronunciar("Mu y MU") == "mi-u y mi-u"
 
 
 def test_no_toca_palabras_que_contienen_la_clave():
@@ -22,7 +22,7 @@ def test_no_toca_palabras_que_contienen_la_clave():
 
 
 def test_letras_unicode():
-    assert pronunciar("μ y ν") == "miu y niu"
+    assert pronunciar("μ y ν") == "mi-u y ni-u"
     assert pronunciar("σ, λ, β, γ, δ, ε, τ, ψ, ω, π") == (
         "sigma, lambda, beta, gamma, delta, épsilon, tau, psi, omega, pi"
     )
@@ -57,7 +57,7 @@ def test_sin_cambios_devuelve_igual():
 
 
 def test_frase_mixta():
-    assert pronunciar("Si μ = 0 y σ = 1") == "Si miu = 0 y sigma = 1"
+    assert pronunciar("Si μ = 0 y σ = 1") == "Si mi-u = 0 y sigma = 1"
 
 
 def test_sustituciones_del_usuario(tmp_path):
@@ -66,7 +66,7 @@ def test_sustituciones_del_usuario(tmp_path):
     p = Pronunciador.desde_archivo(ruta)
     assert p("mu y Gauss") == "mi-u y gaus"
     assert p("sigma") == "sigma"
-    assert p("nu") == "niu"  # el resto del diccionario sigue
+    assert p("nu") == "ni-u"  # el resto del diccionario sigue
 
 
 def test_claves_del_usuario_con_acentos_ene_digitos_y_guiones(tmp_path):
@@ -96,7 +96,7 @@ def test_espacios_solo_alrededor_de_lo_sustituido():
 
 def test_archivo_inexistente_usa_el_diccionario_base(tmp_path):
     p = Pronunciador.desde_archivo(tmp_path / "nada.json")
-    assert p("mu") == "miu"
+    assert p("mu") == "mi-u"
 
 
 def test_archivo_invalido_se_ignora_con_aviso(tmp_path, caplog):
@@ -104,7 +104,7 @@ def test_archivo_invalido_se_ignora_con_aviso(tmp_path, caplog):
     ruta.write_text("{esto no es json", encoding="utf-8")
     with caplog.at_level(logging.WARNING):
         p = Pronunciador.desde_archivo(ruta)
-    assert p("mu") == "miu"
+    assert p("mu") == "mi-u"
     assert any("pronunciaciones" in r.getMessage() for r in caplog.records)
 
 
@@ -113,7 +113,7 @@ def test_archivo_que_no_es_objeto_se_ignora(tmp_path, caplog):
     ruta.write_text('["mu"]', encoding="utf-8")
     with caplog.at_level(logging.WARNING):
         p = Pronunciador.desde_archivo(ruta)
-    assert p("mu") == "miu"
+    assert p("mu") == "mi-u"
 
 
 class MotorEco:
@@ -128,7 +128,7 @@ class MotorEco:
 async def test_voz_entrega_al_motor_el_texto_pronunciado():
     motor = MotorEco()
     await Voz(motor).sintetizar("La media es mu.")
-    assert motor.textos == ["La media es miu."]
+    assert motor.textos == ["La media es mi-u."]
 
 
 async def test_voz_usa_el_pronunciador_dado():
@@ -156,6 +156,6 @@ async def _frases(texto, voz):
 async def test_frase_lleva_voz_solo_si_cambia():
     [con] = await _frases("La media es mu.", Voz(MotorEco()))
     assert con["texto"] == "La media es mu."
-    assert con["voz"] == "La media es miu."
+    assert con["voz"] == "La media es mi-u."
     [sin] = await _frases("Hola a todos.", Voz(MotorEco()))
     assert "voz" not in sin
