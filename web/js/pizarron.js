@@ -1,10 +1,23 @@
 // Dibuja los mensajes del servidor. `aplicar` está separada del transporte para que
 // la etapa 2 pueda llamarla desde una línea de tiempo sincronizada con la voz.
 
+import { temaActual } from "./tema.js";
+import { Lienzo } from "./lienzo.js";
+
 const contenedor = () => document.getElementById("elementos");
 const RETRASO_PASO_MS = 600;
+const ANIMACION_PASO_MS = 450; // dura lo mismo que .pasos li.aparece en estilos.css
 
-import { temaActual } from "./tema.js";
+const porId = (id) => document.getElementById(id);
+const lienzo = new Lienzo({
+  vista: porId("pizarra"),
+  mundo: contenedor(),
+  acercar: porId("boton-acercar"),
+  alejar: porId("boton-alejar"),
+  verTodo: porId("boton-ver-todo"),
+  volver: porId("boton-volver"),
+  nivel: porId("nivel-zoom"),
+});
 
 const BASE_PLOTLY = {
   paper_bgcolor: "rgba(0,0,0,0)",
@@ -86,6 +99,10 @@ function crearTarjeta(el) {
   const t = document.createElement("section");
   t.className = `tarjeta ${el.clase}`;
   t.dataset.id = el.id;
+  if (el.posicion) {
+    t.dataset.relativoA = el.posicion.relativo_a;
+    t.dataset.lado = el.posicion.lado;
+  }
   if (el.titulo) {
     const h = document.createElement("h3");
     h.textContent = el.titulo;
@@ -100,6 +117,8 @@ function dibujarFormula(t, el) {
   t.append(div);
 }
 
+// Las líneas ocultas con `visibility` ya ocupan su lugar: la tarjeta mide lo mismo
+// desde el principio. Devuelve una promesa que se cumple al terminar la animación.
 function dibujarPasos(t, el, animar) {
   const ol = document.createElement("ol");
   t.append(ol);
@@ -111,38 +130,48 @@ function dibujarPasos(t, el, animar) {
       setTimeout(() => {
         li.style.visibility = "";
         li.classList.add("aparece");
-        li.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }, i * RETRASO_PASO_MS);
     }
     ol.append(li);
   });
+  if (!animar || !el.lineas.length) return Promise.resolve();
+  return new Promise((r) => setTimeout(r, (el.lineas.length - 1) * RETRASO_PASO_MS + ANIMACION_PASO_MS));
 }
 
+// Devuelve la promesa de Plotly.react: la gráfica ya está dibujada cuando se cumple.
 function dibujarGrafica(t, el) {
   const div = document.createElement("div");
   const es3d = el.figura.data.some((d) => d.type === "surface");
   div.className = "lienzo" + (es3d ? " alto" : "");
   t.append(div);
   const layout = layoutTematizado(el.figura.layout, es3d);
-  requestAnimationFrame(() =>
-    Plotly.react(div, el.figura.data, layout, { responsive: true, displaylogo: false })
+  return new Promise((listo) =>
+    requestAnimationFrame(() => {
+      Promise.resolve()
+        .then(() => Plotly.react(div, el.figura.data, layout, { responsive: true, displaylogo: false }))
+        .catch((e) => console.error(e))
+        .then(() => listo());
+    })
   );
 }
 
+// {t: la tarjeta, listo: promesa que se cumple cuando terminó de dibujarse}
 function renderizar(el, animar) {
   const t = crearTarjeta(el);
+  let listo = Promise.resolve();
   if (el.clase === "formula") dibujarFormula(t, el);
-  else if (el.clase === "pasos") dibujarPasos(t, el, animar);
-  else if (el.clase === "grafica") dibujarGrafica(t, el);
-  return t;
+  else if (el.clase === "pasos") listo = dibujarPasos(t, el, animar);
+  else if (el.clase === "grafica") listo = dibujarGrafica(t, el);
+  return { t, listo };
 }
 
-function ponerElemento(el, animar) {
-  const nueva = renderizar(el, animar);
+function ponerElemento(el) {
+  const { t, listo } = renderizar(el, true);
   const vieja = contenedor().querySelector(`[data-id="${CSS.escape(el.id)}"]`);
-  if (vieja) vieja.replaceWith(nueva);
-  else contenedor().append(nueva);
-  if (animar) nueva.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (vieja) vieja.replaceWith(t);
+  else contenedor().append(t);
+  lienzo.acomodar();
+  lienzo.enfocar(el.id, listo);
 }
 
 function pintarPlan(plan, actual) {
@@ -182,29 +211,36 @@ function resaltar(id) {
   t.classList.remove("resaltada");
   void t.offsetWidth; // reinicia la animación
   t.classList.add("resaltada");
-  t.scrollIntoView({ behavior: "smooth", block: "center" });
+  lienzo.enfocar(id);
 }
 
 export function aplicar(msg) {
   switch (msg.tipo) {
-    case "snapshot":
+    case "snapshot": {
       pintarPlan(msg.plan, msg.seccion_actual);
-      contenedor().replaceChildren(...msg.elementos.map((el) => renderizar(el, false)));
+      const hechos = msg.elementos.map((el) => renderizar(el, false));
+      contenedor().replaceChildren(...hechos.map((h) => h.t));
+      lienzo.acomodar();
+      const ultimo = msg.elementos.at(-1);
+      if (ultimo) lienzo.enfocar(ultimo.id, Promise.all(hechos.map((h) => h.listo)), { instantaneo: true });
       break;
+    }
     case "plan":
       pintarPlan(msg.plan, msg.seccion_actual);
       break;
     case "elemento":
-      ponerElemento(msg.elemento, true);
+      ponerElemento(msg.elemento);
       break;
     case "resaltar":
       resaltar(msg.id);
       break;
     case "borrar":
       contenedor().querySelector(`[data-id="${CSS.escape(msg.id)}"]`)?.remove();
+      lienzo.acomodar(); // los que dependían de él se acomodan solos
       break;
     case "limpiar":
       contenedor().replaceChildren();
+      lienzo.reiniciar();
       break;
   }
 }

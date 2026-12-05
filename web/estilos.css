@@ -81,19 +81,18 @@
 
 html, body { margin: 0; height: 100%; }
 
+/* La página no se desplaza: encabezado, pizarrón (lo que sobra) y barra inferior. */
 body {
+  display: flex; flex-direction: column;
+  height: 100vh; height: 100dvh; overflow: hidden;
   background-color: var(--papel);
-  background-image:
-    linear-gradient(var(--cuadricula) 1px, transparent 1px),
-    linear-gradient(90deg, var(--cuadricula) 1px, transparent 1px);
-  background-size: 28px 28px;
   color: var(--tinta);
   font-family: var(--texto);
   font-size: 18px;
 }
 
 .barra {
-  position: sticky; top: 0; z-index: 10;
+  position: sticky; top: 0; z-index: 10; flex: none;
   display: flex; justify-content: space-between; align-items: center;
   padding: 0.6rem 1.5rem;
   background: var(--barra-fondo);
@@ -106,17 +105,17 @@ body {
 .estado.conectado::before { background: var(--punto-on); }
 
 .hoja {
+  flex: 1 1 auto; min-height: 0;
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr);
-  gap: 2rem;
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 1.5rem;
+  gap: 1.25rem;
+  padding: 1rem 1.5rem;
 }
 
 /* ---- plan ---- */
 .plan {
-  position: sticky; top: 4.5rem; align-self: start;
+  position: relative; align-self: start;
+  max-height: 100%; overflow-y: auto;
   background: var(--tarjeta);
   border: 1px solid var(--borde);
   border-radius: 14px;
@@ -149,17 +148,34 @@ body {
 .plan-secciones li.actual .sec-objetivo { color: var(--actual-obj); }
 .plan-vacio { color: var(--tinta-suave); font-size: 0.95rem; margin: 0; }
 
-/* ---- elementos ---- */
-.elementos { display: flex; flex-direction: column; gap: 1.4rem; padding-bottom: 40vh; min-width: 0; }
+/* ---- pizarrón 2D: vista fija, mundo que se mueve (lienzo.js) ---- */
+.pizarra {
+  position: relative; overflow: hidden; min-width: 0; min-height: 0;
+  border: 1px solid var(--borde); border-radius: 14px;
+  background-color: var(--papel);
+  /* la cuadrícula se mueve y escala con el mundo: lienzo.js ajusta position y size */
+  background-image:
+    linear-gradient(var(--cuadricula) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cuadricula) 1px, transparent 1px);
+  background-size: 28px 28px;
+  touch-action: none; user-select: none;
+  cursor: grab;
+}
+.pizarra.arrastrando { cursor: grabbing; }
+.mundo { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .tarjeta {
+  position: absolute; left: 0; top: 0;
+  width: max-content; min-width: 220px; max-width: 720px;
   background: var(--tarjeta);
   border: 1px solid var(--borde);
   border-radius: 14px;
   padding: 1.1rem 1.4rem 1.3rem;
   box-shadow: var(--sombra);
   animation: entrar 0.35s ease-out;
-  scroll-margin-top: 5rem;
+  transition: left 0.35s ease, top 0.35s ease; /* al reacomodar */
 }
+.tarjeta.grafica { width: 640px; max-width: none; }
+.tarjeta .lienzo { cursor: auto; }
 .tarjeta h3 { font-family: var(--mano); font-size: 1.7rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--tinta); }
 .tarjeta.resaltada { animation: resaltar 1.8s ease-out; }
 .formula .katex-display { font-size: 1.45em; margin: 0.6rem 0; overflow-x: auto; overflow-y: hidden; }
@@ -167,7 +183,7 @@ body {
 .pasos li { margin: 0.35rem 0; font-size: 1.15em; }
 .pasos li.aparece { animation: entrar 0.45s ease-out both; }
 .grafica .lienzo { width: 100%; height: 380px; }
-.grafica .lienzo.alto { height: 480px; }
+.grafica .lienzo.alto { height: 520px; }
 .error-latex { color: var(--error); font-family: monospace; }
 
 @keyframes entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -177,9 +193,25 @@ body {
   100% { box-shadow: var(--sombra); border-color: var(--borde); }
 }
 
+/* ---- controles del pizarrón ---- */
+.controles-pizarra {
+  position: absolute; left: 12px; bottom: 12px; z-index: 5;
+  display: flex; align-items: center; gap: 6px; padding: 6px;
+  background: var(--barra-fondo); backdrop-filter: blur(6px);
+  border: 1px solid var(--borde); border-radius: 12px; box-shadow: var(--sombra);
+  cursor: auto;
+}
+.controles-pizarra .control-zoom { padding: 0; font-size: 1.3rem; font-weight: 600; line-height: 1; }
+.nivel-zoom { min-width: 3.4em; text-align: center; font-size: 0.85rem; color: var(--tinta-suave); font-variant-numeric: tabular-nums; }
+.controles-pizarra .volver { background: var(--acento); border-color: var(--acento); color: var(--enviar-texto); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tarjeta { transition: none; }
+}
+
 @media (max-width: 900px) {
-  .hoja { grid-template-columns: 1fr; }
-  .plan { position: static; }
+  .hoja { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .plan { position: static; max-height: 28vh; }
 }
 
 /* los pasos se leen de izquierda a derecha, junto a su número */
@@ -203,9 +235,8 @@ body {
 .control:hover { border-color: var(--acento); }
 
 /* ---- barra inferior ---- */
-.elementos { padding-bottom: 45vh; }
 .inferior {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  position: relative; flex: none; z-index: 20;
   background: var(--inferior-fondo); border-top: 1px solid var(--borde); box-shadow: var(--sombra-inferior);
 }
 .aviso { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.3rem 1.5rem; font-size: 0.95rem; }

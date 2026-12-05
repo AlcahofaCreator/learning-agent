@@ -31,7 +31,16 @@
       <ol id="plan-secciones" class="plan-secciones"></ol>
       <p id="plan-vacio" class="plan-vacio">Pídele al tutor un tema y aquí aparecerá el borrador de la clase.</p>
     </aside>
-    <main id="elementos" class="elementos" aria-live="polite"></main>
+    <main id="pizarra" class="pizarra" aria-label="Pizarrón">
+      <div id="elementos" class="mundo" aria-live="polite"></div>
+      <div class="controles-pizarra" role="toolbar" aria-label="Mover y acercar el pizarrón">
+        <button id="boton-alejar" type="button" class="control control-zoom" aria-label="Alejar" title="Alejar (tecla −)">−</button>
+        <span id="nivel-zoom" class="nivel-zoom" title="Nivel de acercamiento">100 %</span>
+        <button id="boton-acercar" type="button" class="control control-zoom" aria-label="Acercar" title="Acercar (tecla +)">+</button>
+        <button id="boton-ver-todo" type="button" class="control" aria-label="Ver todo el pizarrón" title="Ver todo el pizarrón (tecla 0)">Ver todo</button>
+        <button id="boton-volver" type="button" class="control volver" title="Volver a lo último que escribió el tutor (tecla Inicio)" hidden>Volver a lo último</button>
+      </div>
+    </main>
   </div>
   <aside id="historial" class="historial" aria-label="Conversación" hidden>
     <div class="historial-cab">
