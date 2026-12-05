@@ -26,7 +26,7 @@ const BASE_PLOTLY = {
 
 const PALETAS = {
   claro: { texto: "#1d2330", rejilla: "rgba(29,35,48,0.12)", cero: "rgba(29,35,48,0.45)", fondoEtiqueta: "#ffffff", bordeEtiqueta: "#cfc8b8" },
-  oscuro: { texto: "#e7e3da", rejilla: "rgba(231,227,218,0.16)", cero: "rgba(231,227,218,0.5)", fondoEtiqueta: "#1e222a", bordeEtiqueta: "#4a5161" },
+  oscuro: { texto: "#e7e3da", rejilla: "rgba(231,227,218,0.16)", cero: "rgba(231,227,218,0.5)", fondoEtiqueta: "#1c1c1c", bordeEtiqueta: "#4a4a4a" },
 };
 
 function ejes(p) {
