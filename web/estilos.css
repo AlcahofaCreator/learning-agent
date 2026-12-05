@@ -172,9 +172,13 @@ body {
   padding: 1.1rem 1.4rem 1.3rem;
   box-shadow: var(--sombra);
   animation: entrar 0.35s ease-out;
-  transition: left 0.35s ease, top 0.35s ease; /* al reacomodar */
 }
+/* solo al reacomodar: la primera posición se pone sin transición (lienzo.js agrega .colocada) */
+.tarjeta.colocada { transition: left 0.35s ease, top 0.35s ease; }
 .tarjeta.grafica { width: 640px; max-width: none; }
+.tarjeta.grafica.ancha { width: 920px; }
+/* se puede seleccionar y copiar el texto de las fórmulas y los pasos */
+.tarjeta .katex, .pasos li, .error-latex { user-select: text; cursor: text; }
 .tarjeta .lienzo { cursor: auto; }
 .tarjeta h3 { font-family: var(--mano); font-size: 1.7rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--tinta); }
 .tarjeta.resaltada { animation: resaltar 1.8s ease-out; }
@@ -206,7 +210,7 @@ body {
 .controles-pizarra .volver { background: var(--acento); border-color: var(--acento); color: var(--enviar-texto); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tarjeta { transition: none; }
+  .tarjeta.colocada { transition: none; }
 }
 
 @media (max-width: 900px) {

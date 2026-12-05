@@ -61,17 +61,26 @@ export function acomodar(elementos, altoUtil, separacion = SEPARACION) {
     }
     let x;
     let y;
+    let auto = false;
     if (ref) {
       if (p.lado === "derecha") { x = ref.x + ref.w + sep; y = ref.y; }
       else { x = ref.x; y = ref.y + ref.h + sep; }
     } else if (!columna) {
       x = 0; y = 0;
     } else {
+      auto = true;
       x = columna.x;
       y = columna.ultimo.y + columna.ultimo.h + sep;
       if (y + h > altoUtil) { x = derechaMax + sep; y = 0; } // columna nueva, arriba
     }
     y = bajar(x, y, w, h);
+    // Si al bajar por un choque ya no cabe, también abre columna nueva (una sola vez: a la
+    // derecha de todo no hay nada con qué chocar). Solo para los que no tienen posición:
+    // "junto a" y "debajo de" se quedan junto a su referencia.
+    if (auto && y > 0 && y + h > altoUtil) {
+      x = derechaMax + sep;
+      y = bajar(x, 0, w, h);
+    }
     const r = { x, y, w, h };
     pos[e.id] = r;
     puestos.push(r);
@@ -115,11 +124,15 @@ export class Lienzo {
     this.pedido = 0;       // solo el enfoque más reciente se ejecuta
     this.raf = 0;
     this.arrastre = null;
+    this.presionados = new Set(); // punteros apretados dentro del pizarrón (p. ej. girando un 3D)
+    this.pendiente = null;        // centrado pospuesto hasta que se suelten
     this.cam = this._origen();
 
     this.obs = new ResizeObserver(() => this.acomodar());
+    // Si cambia el tamaño de la vista (p. ej. la barra inferior crece): si hay un centrado
+    // en curso se redirige suave al nuevo destino; si no, se ajusta de inmediato.
     this.obsVista = new ResizeObserver(() => {
-      if (this.siguiendo && this.enfocado) this._centrar(this.enfocado.id, false);
+      if (this.siguiendo && this.enfocado) this._centrar(this.enfocado.id, this.raf !== 0);
       else this._pintar();
     });
     this.obsVista.observe(vista);
@@ -142,9 +155,11 @@ export class Lienzo {
     // La altura útil se mide al cargar (y tras limpiar), no en cada cambio de ventana:
     // así el acomodo no se reordena solo mientras el estudiante mira.
     if (this.altoUtil > 0) return this.altoUtil;
+    // Si la primera medida sale muy chica, se guarda la de omisión: así los acomodos
+    // siguientes no reordenan las columnas.
     const alto = this.vista.clientHeight - MARGEN.arriba - MARGEN.abajo;
-    if (alto > 120) this.altoUtil = alto;
-    return this.altoUtil || ALTO_POR_OMISION;
+    this.altoUtil = alto >= 240 ? alto : ALTO_POR_OMISION;
+    return this.altoUtil;
   }
 
   acomodar() {
@@ -157,12 +172,20 @@ export class Lienzo {
     }));
     const pos = acomodar(items, this._medirAlto(), SEPARACION);
     this.rects = new Map();
+    const nuevas = [];
     for (const t of tarjetas) {
       const r = pos[t.dataset.id];
       if (!r) continue;
       this.rects.set(t.dataset.id, r);
       t.style.left = `${r.x}px`;
       t.style.top = `${r.y}px`;
+      if (!t.classList.contains("colocada")) nuevas.push(t);
+    }
+    // Una tarjeta nueva (o reemplazada) aparece directo en su lugar: la transición de
+    // left/top solo se activa después de su primera posición, para los reacomodos.
+    if (nuevas.length) {
+      void this.mundo.offsetWidth; // fija left/top antes de activar la transición
+      for (const t of nuevas) t.classList.add("colocada");
     }
     // Observa las tarjetas nuevas y suelta las que ya no están.
     const vivas = new Set(tarjetas);
@@ -200,6 +223,7 @@ export class Lienzo {
     this.observados.clear();
     this.ultimo = null;
     this.enfocado = null;
+    this.pendiente = null;
     this.altoUtil = 0;
     this._seguir(true);
     this.cam = this._origen();
@@ -231,6 +255,7 @@ export class Lienzo {
 
   _pausar() {
     this.pedido++; // los enfoques pendientes ya no mueven la cámara
+    this.pendiente = null;
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     if (this.siguiendo) this._seguir(false);
@@ -255,6 +280,7 @@ export class Lienzo {
   }
 
   _centrar(id, animado) {
+    if (this.presionados.size) { this.pendiente = id; return; } // no mover bajo el puntero
     const r = this.rects.get(id);
     if (!r) return;
     this.enfocado = { id, clave: claveRect(r) };
@@ -291,6 +317,8 @@ export class Lienzo {
   }
 
   _pintar() {
+    // En reposo a escala 1, píxeles enteros: el texto se ve nítido.
+    if (!this.raf && this.cam.s === 1) this.cam = { s: 1, x: Math.round(this.cam.x), y: Math.round(this.cam.y) };
     const { x, y, s } = this.cam;
     this.mundo.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
     // La cuadrícula se mueve y escala con el mundo.
@@ -323,17 +351,34 @@ export class Lienzo {
 
   _eventos() {
     const v = this.vista;
+    // Mientras haya un puntero apretado en el pizarrón (girar un 3D, seleccionar texto,
+    // arrastrar) la cámara no se mueve sola; al soltar se hace el centrado pendiente.
+    // Fase de captura y en window: Plotly no puede ocultarnos estos eventos.
+    v.addEventListener("pointerdown", (e) => this.presionados.add(e.pointerId), true);
+    const liberar = (id) => {
+      if (!this.presionados.delete(id) || this.presionados.size) return;
+      const id2 = this.pendiente;
+      this.pendiente = null;
+      if (id2 && this.siguiendo) this._centrar(id2, true);
+    };
+    window.addEventListener("pointerup", (e) => liberar(e.pointerId), true);
+    window.addEventListener("pointercancel", (e) => liberar(e.pointerId), true);
+    window.addEventListener("pointermove", (e) => {
+      if (e.buttons === 0 && this.presionados.has(e.pointerId)) liberar(e.pointerId); // se soltó fuera
+    }, true);
+    window.addEventListener("blur", () => { for (const id of [...this.presionados]) liberar(id); });
     // Arrastrar el fondo (o una tarjeta) mueve el pizarrón. Nunca dentro de una gráfica:
     // ahí el arrastre es de Plotly (zoom 2D, giro 3D).
     v.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.arrastre) return;
       const t = e.target;
       if (t.closest(".lienzo, .controles-pizarra, button, input, a")) return;
+      if (t.closest(".katex, .pasos li, .error-latex")) return; // texto seleccionable (copiar fórmulas)
       const kd = t.closest(".katex-display");
       if (kd && kd.scrollWidth > kd.clientWidth + 1) return; // fórmula con barra de desplazamiento
       this.arrastre = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cx: this.cam.x, cy: this.cam.y, movido: false };
       // Sin preventDefault: un clic en el pizarrón debe quitarle el foco a la caja de texto
-      // para que Espacio vuelva a ser "hablar". La selección de texto la evita el CSS.
+      // para que Espacio vuelva a ser "hablar". El fondo no se selecciona (CSS).
       v.setPointerCapture(e.pointerId);
     });
     v.addEventListener("pointermove", (e) => {
@@ -363,25 +408,27 @@ export class Lienzo {
     v.addEventListener("pointercancel", soltar);
     v.addEventListener("lostpointercapture", soltar);
 
-    // Ctrl + rueda (o pellizco del trackpad, que Chrome manda así) = zoom en el cursor;
-    // la rueda sola desplaza.
+    const escalaDelta = (e) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? v.clientHeight : 1);
+    // Ctrl + rueda (o pellizco del trackpad, que Chrome manda así) = zoom del pizarrón en el
+    // cursor. En fase de captura y sin propagarse: sobre una gráfica, Plotly no hace zoom también.
     v.addEventListener("wheel", (e) => {
-      // En una gráfica 3D la rueda es el zoom de la escena de Plotly.
-      if (!e.ctrlKey && e.target.closest(".lienzo.alto")) return;
+      if (!e.ctrlKey) return;
       e.preventDefault();
-      const escalaDelta = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? v.clientHeight : 1;
-      if (e.ctrlKey) {
-        const caja = v.getBoundingClientRect();
-        const factor = Math.exp(-e.deltaY * escalaDelta * 0.0025);
-        this._pausar();
-        this.cam = this._zoomEn(factor, e.clientX - caja.left, e.clientY - caja.top);
-        this._pintar();
-      } else {
-        let dx = e.deltaX * escalaDelta;
-        let dy = e.deltaY * escalaDelta;
-        if (e.shiftKey && !dx) { dx = dy; dy = 0; }
-        this._mover(-dx, -dy);
-      }
+      e.stopPropagation();
+      const caja = v.getBoundingClientRect();
+      const factor = Math.exp(-e.deltaY * escalaDelta(e) * 0.0025);
+      this._pausar();
+      this.cam = this._zoomEn(factor, e.clientX - caja.left, e.clientY - caja.top);
+      this._pintar();
+    }, { passive: false, capture: true });
+    // La rueda sola desplaza; en una gráfica 3D es el zoom de la escena de Plotly.
+    v.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.target.closest(".lienzo.alto")) return;
+      e.preventDefault();
+      let dx = e.deltaX * escalaDelta(e);
+      let dy = e.deltaY * escalaDelta(e);
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+      this._mover(-dx, -dy);
     }, { passive: false });
 
     // Atajos (Espacio queda libre: es "mantener para hablar").

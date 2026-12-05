@@ -6,7 +6,6 @@ import { Lienzo } from "./lienzo.js";
 
 const contenedor = () => document.getElementById("elementos");
 const RETRASO_PASO_MS = 600;
-const ANIMACION_PASO_MS = 450; // dura lo mismo que .pasos li.aparece en estilos.css
 
 const porId = (id) => document.getElementById(id);
 const lienzo = new Lienzo({
@@ -118,7 +117,7 @@ function dibujarFormula(t, el) {
 }
 
 // Las líneas ocultas con `visibility` ya ocupan su lugar: la tarjeta mide lo mismo
-// desde el principio. Devuelve una promesa que se cumple al terminar la animación.
+// desde el principio, así que se centra de una vez y el estudiante ve aparecer los pasos.
 function dibujarPasos(t, el, animar) {
   const ol = document.createElement("ol");
   t.append(ol);
@@ -134,8 +133,6 @@ function dibujarPasos(t, el, animar) {
     }
     ol.append(li);
   });
-  if (!animar || !el.lineas.length) return Promise.resolve();
-  return new Promise((r) => setTimeout(r, (el.lineas.length - 1) * RETRASO_PASO_MS + ANIMACION_PASO_MS));
 }
 
 // Devuelve la promesa de Plotly.react: la gráfica ya está dibujada cuando se cumple.
@@ -143,6 +140,8 @@ function dibujarGrafica(t, el) {
   const div = document.createElement("div");
   const es3d = el.figura.data.some((d) => d.type === "surface");
   div.className = "lienzo" + (es3d ? " alto" : "");
+  // superficie con modo "ambos": 3D y contorno lado a lado necesitan más ancho.
+  if (es3d && el.figura.data.some((d) => d.type === "contour")) t.classList.add("ancha");
   t.append(div);
   const layout = layoutTematizado(el.figura.layout, es3d);
   return new Promise((listo) =>
@@ -160,7 +159,7 @@ function renderizar(el, animar) {
   const t = crearTarjeta(el);
   let listo = Promise.resolve();
   if (el.clase === "formula") dibujarFormula(t, el);
-  else if (el.clase === "pasos") listo = dibujarPasos(t, el, animar);
+  else if (el.clase === "pasos") dibujarPasos(t, el, animar);
   else if (el.clase === "grafica") listo = dibujarGrafica(t, el);
   return { t, listo };
 }
