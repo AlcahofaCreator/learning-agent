@@ -90,7 +90,7 @@ async def test_junto_a_y_debajo_de_a_la_vez_es_error():
     mcp = crear_mcp(hub)
     await _llamar(mcp, "formula", {"id": "dens", "latex": "x"})
     es_error, texto = await _llamar(mcp, "formula", {"id": "f", "latex": "y", "junto_a": "dens", "debajo_de": "dens"})
-    assert es_error and "sa junto_a o debajo_de, no los dos" in texto
+    assert es_error and "usa junto_a o debajo_de, no los dos" in texto
     assert [e["id"] for e in hub.snapshot()["elementos"]] == ["dens"]
 
 
@@ -98,5 +98,12 @@ async def test_referencia_inexistente_es_error_legible():
     hub = PizarronHub()
     mcp = crear_mcp(hub)
     es_error, texto = await _llamar(mcp, "formula", {"id": "f", "latex": "y", "junto_a": "nada"})
-    assert es_error and "o existe el elemento «nada»" in texto
+    assert es_error and "no existe el elemento «nada»" in texto
     assert hub.snapshot()["elementos"] == []
+
+
+async def test_cadenas_vacias_cuentan_como_no_dadas():
+    hub = PizarronHub()
+    mcp = crear_mcp(hub)
+    es_error, _ = await _llamar(mcp, "formula", {"id": "f", "latex": "y", "junto_a": "", "debajo_de": ""})
+    assert not es_error and hub.snapshot()["elementos"][0]["posicion"] is None

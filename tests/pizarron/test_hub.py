@@ -42,7 +42,7 @@ async def test_id_inexistente_no_difunde():
     hub = PizarronHub()
     ws = WSFalso()
     await hub.conectar(ws)
-    with pytest.raises(ValueError, match="o existe"):
+    with pytest.raises(ValueError, match="no existe"):
         await hub.borrar("fantasma")
     assert len(ws.recibidos) == 1  # solo el snapshot
 
@@ -65,7 +65,7 @@ async def test_difundir_excepto_y_solo():
 
 
 async def test_validacion_sigue_con_difundir_false():
-    with pytest.raises(ValueError, match="o existe"):
+    with pytest.raises(ValueError, match="no existe"):
         await PizarronHub().borrar("x", difundir=False)
 
 
@@ -117,9 +117,9 @@ async def test_referencia_inexistente_falla_sin_difundir():
     ws = WSFalso()
     await hub.conectar(ws)
     antes = len(ws.recibidos)
-    with pytest.raises(ValueError, match="o existe el elemento «x» para ponerlo junto a él"):
+    with pytest.raises(ValueError, match="no existe el elemento «x» para ponerlo junto a él"):
         await hub.poner(_f("b", posicion=Posicion(relativo_a="x", lado="derecha")))
-    with pytest.raises(ValueError, match="o existe el elemento «x» para ponerlo debajo de él"):
+    with pytest.raises(ValueError, match="no existe el elemento «x» para ponerlo debajo de él"):
         await hub.poner(_f("b", posicion=Posicion(relativo_a="x", lado="abajo")))
     assert len(ws.recibidos) == antes and hub.snapshot()["elementos"] == []
 
@@ -153,3 +153,24 @@ async def test_borrar_referenciado_deja_dependientes():
     await hub.poner(_f("b", posicion=Posicion(relativo_a="a", lado="abajo")))
     await hub.borrar("a")
     assert hub.snapshot()["elementos"][0]["posicion"] == {"relativo_a": "a", "lado": "abajo"}
+
+
+async def test_ciclo_directo_y_de_dos_pasos_se_rechazan_sin_tocar_estado():
+    hub = PizarronHub()
+    await hub.poner(_f("a"))
+    await hub.poner(_f("b", posicion=Posicion(relativo_a="a", lado="derecha")))
+    await hub.poner(_f("c", posicion=Posicion(relativo_a="b", lado="abajo")))
+    antes = hub.snapshot()
+    with pytest.raises(ValueError, match="«b» ya depende de «a»"):
+        await hub.poner(_f("a", posicion=Posicion(relativo_a="b", lado="abajo")))
+    with pytest.raises(ValueError, match="«c» ya depende de «a»"):
+        await hub.poner(_f("a", posicion=Posicion(relativo_a="c", lado="derecha")))
+    assert hub.snapshot() == antes
+
+
+async def test_referencia_hacia_adelante_sin_ciclo_se_permite():
+    hub = PizarronHub()
+    await hub.poner(_f("a"))
+    await hub.poner(_f("b"))
+    await hub.poner(_f("a", posicion=Posicion(relativo_a="b", lado="derecha")))
+    assert hub.snapshot()["elementos"][0]["posicion"]["relativo_a"] == "b"

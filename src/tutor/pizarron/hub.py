@@ -102,14 +102,25 @@ class PizarronHub:
             junto = pos["lado"] == "derecha"
             if pos["relativo_a"] == datos["id"]:
                 raise ValueError(
-                    "Un elemento no puede ir junto a sí mismo." if junto
-                    else "Un elemento no puede ir debajo de sí mismo."
+                    "un elemento no puede ir junto a sí mismo" if junto
+                    else "un elemento no puede ir debajo de sí mismo"
                 )
             if pos["relativo_a"] not in self._elementos:
                 raise ValueError(
-                    f"No existe el elemento «{pos['relativo_a']}» para ponerlo "
-                    + ("junto a él." if junto else "debajo de él.")
+                    f"no existe el elemento «{pos['relativo_a']}» para ponerlo "
+                    + ("junto a él" if junto else "debajo de él")
                 )
+            # Sin ciclos: la cadena de referencias de «relativo_a» no puede llegar al elemento.
+            # (Una referencia hacia adelante, a un elemento puesto después, sí se permite.)
+            visto, actual = set(), pos["relativo_a"]
+            while actual is not None and actual not in visto:
+                if actual == datos["id"]:
+                    raise ValueError(
+                        f"no puedes ponerlo ahí: «{pos['relativo_a']}» ya depende de «{datos['id']}»"
+                    )
+                visto.add(actual)
+                sig = (self._elementos.get(actual) or {}).get("posicion")
+                actual = sig["relativo_a"] if sig else None
         elif datos["id"] in self._elementos:
             # Reemplazar sin posición nueva conserva la que ya tenía.
             datos["posicion"] = self._elementos[datos["id"]].get("posicion")

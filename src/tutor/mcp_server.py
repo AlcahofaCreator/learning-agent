@@ -53,8 +53,9 @@ def _legible(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]
 
 
 def _posicion(junto_a: str | None, debajo_de: str | None) -> Posicion | None:
+    junto_a, debajo_de = junto_a or None, debajo_de or None
     if junto_a and debajo_de:
-        raise ValueError("Usa junto_a o debajo_de, no los dos.")
+        raise ValueError("usa junto_a o debajo_de, no los dos")
     if junto_a:
         return Posicion(relativo_a=junto_a, lado="derecha")
     if debajo_de:
@@ -95,7 +96,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
                       debajo_de: str | None = None) -> str:
         """Escribe una fórmula en LaTeX. Reusar un id reemplaza la fórmula en su lugar.
 
-        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): junto_a la pone a la derecha de ese elemento; debajo_de, debajo de él. Omítelos si no importa y el pizarrón se acomoda solo.
+        junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         """
         pos = _posicion(junto_a, debajo_de)
         await hub.poner(ElementoFormula(id=id, latex=latex, titulo=titulo, posicion=pos))
@@ -107,7 +108,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
                     debajo_de: str | None = None) -> str:
         """Desarrollo paso a paso: cada línea es LaTeX y aparece una por una.
 
-        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): el desarrollo suele ir debajo_de la fórmula que desarrolla. Omítelos si no importa y el pizarrón se acomoda solo.
+        junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         """
         if not lineas:
             raise ValueError("El desarrollo necesita al menos una línea.")
@@ -125,7 +126,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         sombrear: {"indice": 0, "desde": -1, "hasta": 1} para áreas bajo la curva (probabilidades).
         puntos: [{"x": 0, "y": 0.4, "etiqueta": "máximo"}].
 
-        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): la gráfica suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
+        junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_2d, funciones, dominio, sombrear, puntos)
@@ -143,7 +144,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         Nombres: binomial(n,p), poisson(lam), geometrica(p), hipergeometrica(N,K,n), normal(mu,sigma),
         exponencial(lam), uniforme(a,b), t(gl), chi2(gl), f(gl1,gl2).
 
-        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): el histograma suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
+        junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_histograma, datos, distribucion)
@@ -159,7 +160,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
 
         modo: "superficie" | "contorno" | "ambos". Ejemplo: z="x^2 - y^2", rango_x=[-2, 2].
 
-        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): la superficie suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
+        junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_superficie, z, rango_x, rango_y, modo)
@@ -168,11 +169,11 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
 
     @mcp.tool()
     @_legible
-    async def campo_vectorial(id: str, F: list[str], rango: list[float], titulo: str | None = None, junto_a: str | None = None,
-                             debajo_de: str | None = None) -> str:
+    async def campo_vectorial(id: str, F: list[str], rango: list[float], titulo: str | None = None,
+                             junto_a: str | None = None, debajo_de: str | None = None) -> str:
         """Campo vectorial en el plano F(x, y) = [P, Q], p. ej. F=["-y", "x"], rango=[-2, 2].
 
-        junto_a / debajo_de (opcionales, id de otro elemento ya puesto): el campo suele ir junto_a su fórmula. Omítelos si no importa y el pizarrón se acomoda solo.
+        junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_campo, F, rango)
