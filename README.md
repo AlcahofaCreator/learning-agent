@@ -16,10 +16,11 @@ Diseño: [`docs/superpowers/specs/2026-12-01-tutor-voz-pizarron-design.md`](docs
    uv run tutor
    ```
 2. Abre **http://localhost:8765** en Chrome y permite el micrófono.
-3. **Mantén presionada la barra espaciadora** (o el botón azul) mientras hablas y suéltala al terminar. También puedes escribir en la caja de texto.
+3. **Mantén presionada la barra espaciadora** (o el botón **Hablar (Espacio)**) mientras hablas y suéltala al terminar. Para escribir, toca el botón del teclado junto a "Hablar": se despliega la caja de texto.
    - Pide tu clase, por ejemplo: *"Quiero una clase de distribución normal y estandarización"*.
    - Para interrumpir al tutor, vuelve a presionar Espacio: se calla al instante, el pizarrón se pone al día y atiende tu duda.
-   - El botón **Conversación** muestra el historial de la clase.
+   - El ícono de **conversación** (arriba a la derecha) muestra el historial de la clase.
+   - Arriba al centro va el plan de la clase; el botón **"1/3"** lo despliega completo.
 
 El servidor abre por su cuenta un Claude Code con **tu sesión iniciada (suscripción)**; nunca usa una API key. Si detecta que se usaría una, no arranca y te avisa en la página.
 
@@ -29,7 +30,7 @@ Opciones (variables de entorno):
 - `TUTOR_MODELO`: modelo de Claude (por defecto `sonnet`).
 - `TUTOR_ESFUERZO`: esfuerzo de Claude (`low`, `medium`, `high`); menos esfuerzo responde más rápido.
 
-El botón **Modo oscuro** (arriba a la derecha) cambia el tema del pizarrón. Si Dalia pronuncia mal alguna palabra o símbolo, agrégala a `datos/pronunciaciones.json` (por ejemplo `{"sigma": "sicma"}`) y reinicia el servidor. Más detalles en [`docs/etapa2-notas.md`](docs/etapa2-notas.md).
+El ícono de **luna/sol** (arriba a la derecha) cambia entre modo oscuro y claro. Si Dalia pronuncia mal alguna palabra o símbolo, agrégala a `datos/pronunciaciones.json` (por ejemplo `{"sigma": "sicma"}`) y reinicia el servidor. Más detalles en [`docs/etapa2-notas.md`](docs/etapa2-notas.md).
 
 ### Desde la terminal (como en la etapa 1)
 

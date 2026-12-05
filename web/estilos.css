@@ -28,7 +28,6 @@
   --enviar-texto: #ffffff;
   /* vidrio líquido (artboard P13) */
   --vidrio-fondo: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.42));
-  --vidrio-denso: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.8));
   --vidrio-opaco: #fdfcf9;
   --vidrio-borde: rgba(255, 255, 255, 0.95);
   --vidrio-brillo: inset 0 1px 0 #ffffff;
@@ -74,7 +73,6 @@
   --enviar-texto: #111111;
   /* vidrio líquido (artboard P11) */
   --vidrio-fondo: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
-  --vidrio-denso: linear-gradient(135deg, rgba(44, 44, 44, 0.9), rgba(28, 28, 28, 0.84));
   --vidrio-opaco: #262626;
   --vidrio-borde: rgba(255, 255, 255, 0.22);
   --vidrio-brillo: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1px rgba(255, 255, 255, 0.06);
@@ -82,7 +80,7 @@
   --vidrio-boton: rgba(255, 255, 255, 0.10);
   --vidrio-boton-hover: rgba(255, 255, 255, 0.17);
   --campo-fondo: rgba(0, 0, 0, 0.28);
-  --hablar-texto: #6ea8ff;
+  --hablar-texto: #9cc4ff; /* acento claro: ≥ 4.5:1 sobre el vidrio con tinte azul */
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -195,9 +193,8 @@ body {
   position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%);
   width: min(440px, calc(100vw - 2 * var(--hueco)));
   max-height: calc(100dvh - 220px); overflow-y: auto;
-  padding: 8px; border-radius: 22px; background: var(--vidrio-denso);
+  padding: 8px; border-radius: 22px;
 }
-.plan-panel-titulo { font-family: var(--mano); font-size: 1.6rem; line-height: 1.1; margin: 4px 12px 8px; }
 .plan-secciones { list-style: none; margin: 0; padding: 0; counter-reset: sec; display: flex; flex-direction: column; gap: 2px; }
 .plan-secciones li {
   counter-increment: sec;
@@ -219,7 +216,7 @@ body {
 .plan-secciones li.pasada .sec-objetivo { color: var(--pasada-obj); }
 .plan-secciones li.actual { background: var(--vidrio-boton); }
 .plan-secciones li.actual::before { border-color: var(--acento); color: var(--acento); }
-.plan-vacio { color: var(--tinta-suave); font-size: 0.85rem; margin: 0 12px 8px; }
+.plan-vacio { color: var(--tinta-suave); font-size: 0.85rem; margin: 8px 12px; }
 
 /* ---- pizarrón 2D: vista fija a pantalla completa, mundo que se mueve (lienzo.js) ---- */
 .pizarra {
@@ -299,7 +296,7 @@ body {
 .sub-actual.parcial { font-style: italic; color: var(--voz-texto); }
 .etiqueta-muletilla {
   display: inline-block; font-size: 0.75rem; color: var(--tinta-suave);
-  border: 1px solid var(--vidrio-borde); border-radius: 999px; padding: 1px 10px; margin-left: 8px;
+  border: 1px solid var(--borde); border-radius: 999px; padding: 1px 10px; margin-left: 8px;
 }
 .boton-voz {
   flex: none; height: 44px; padding: 0 18px;
@@ -327,12 +324,15 @@ body {
 .nivel-zoom { min-width: 48px; text-align: center; font-size: 0.72rem; color: var(--tinta-suave); font-variant-numeric: tabular-nums; }
 
 /* ---- historial: panel de vidrio a la derecha, debajo de las burbujas de arriba ---- */
+/* Termina encima de las burbujas de abajo (zoom + "Volver a lo último") y queda por debajo
+   de su capa: si la burbuja de voz crece (aviso, caja de texto), sus controles siguen encima. */
 .historial {
-  position: fixed; z-index: 30;
-  top: calc(2 * var(--hueco) + var(--alto-burbuja)); right: var(--hueco); bottom: 120px;
+  position: fixed; z-index: 9;
+  top: calc(2 * var(--hueco) + var(--alto-burbuja)); right: var(--hueco);
+  bottom: calc(var(--hueco) + 54px + 10px + 44px + 12px);
   width: min(380px, calc(100vw - 2 * var(--hueco)));
   display: flex; flex-direction: column; overflow: hidden;
-  border-radius: 24px; background: var(--vidrio-denso);
+  border-radius: 24px;
 }
 .historial-cab { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 18px; border-bottom: 1px solid var(--vidrio-borde); }
 .historial-cab h2 { margin: 0; font-family: var(--mano); font-size: 1.6rem; }
@@ -356,9 +356,9 @@ body {
 
 /* ---- ventanas angostas ---- */
 @media (max-width: 900px) {
-  /* arriba: sin la marca ni el título del plan; quedan puntitos, sección y "1/3" */
-  .marca, .plan-titulo { display: none; }
-  .estado-voz { min-width: 10.5em; justify-content: center; } /* no empuja al plan al cambiar */
+  /* arriba: con plan, se oculta su título y quedan puntitos, sección y "1/3"
+     (sin plan sigue diciendo "Sin clase todavía") */
+  .plan-pasos:has(.plan-actual:not([hidden])) .plan-titulo { display: none; }
   .plan-panel {
     position: fixed; top: calc(2 * var(--hueco) + var(--alto-burbuja) - 6px);
     left: var(--hueco); right: var(--hueco); width: auto; transform: none;
@@ -367,5 +367,6 @@ body {
   .abajo { grid-template-columns: minmax(0, 1fr); }
   .abajo-derecha { grid-column: 1; grid-row: 1; flex-direction: row; align-items: center; }
   .abajo-centro { grid-column: 1; grid-row: 2; }
-  .historial { bottom: var(--hueco); }
+  /* abajo hay dos filas: zoom encima de la burbuja de voz */
+  .historial { bottom: calc(var(--hueco) + 54px + 12px + 84px + 12px); }
 }

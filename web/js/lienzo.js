@@ -146,19 +146,15 @@ export class Lienzo {
     });
     this.obsVista.observe(vista);
     // Si una burbuja cambia de tamaño (un aviso, subtítulos de 2 líneas, la caja de texto)
-    // y con eso lo enfocado quedaría debajo, se recentra con animación (si ya va en camino
-    // al mismo destino, no se reinicia). Si se sigue viendo completo, no se mueve: así la tarjeta
-    // no "brinca" cada vez que los subtítulos pasan de una línea a dos.
+    // y con eso cambian los márgenes, lo enfocado se recentra con animación para que no
+    // quede debajo; si ya va en camino al mismo destino, no se reinicia.
     if (this.cubiertas) {
       this.margenVisto = claveMargen(this._margenes());
       this.obsCubiertas = new ResizeObserver(() => {
-        const m = this._margenes();
-        const clave = claveMargen(m);
+        const clave = claveMargen(this._margenes());
         if (clave === this.margenVisto) return;
         this.margenVisto = clave;
-        if (this.siguiendo && this.enfocado && !this._libre(this.enfocado.id, m)) {
-          this._centrar(this.enfocado.id, true);
-        }
+        if (this.siguiendo && this.enfocado) this._centrar(this.enfocado.id, true);
       });
       for (const c of this.cubiertas) this.obsCubiertas.observe(c);
     }
@@ -308,19 +304,6 @@ export class Lienzo {
     return { arriba: Math.round(arriba), derecha: LADO, abajo: Math.round(abajo), izquierda: LADO };
   }
 
-  // ¿`id` se ve completo en el espacio libre con la cámara a la que se va (o la actual)?
-  _libre(id, m = this._margenes()) {
-    const r = this.rects.get(id);
-    if (!r) return true;
-    const { x, y, s } = this.raf ? this.destino : this.cam;
-    const W = this.vista.clientWidth;
-    const H = this.vista.clientHeight;
-    const izq = x + r.x * s;
-    const arr = y + r.y * s;
-    return izq >= m.izquierda - 1 && arr >= m.arriba - 1
-      && izq + r.w * s <= W - m.derecha + 1 && arr + r.h * s <= H - m.abajo + 1;
-  }
-
   _origen() {
     const m = this._margenes();
     return { x: m.izquierda, y: m.arriba, s: 1 };
@@ -402,10 +385,7 @@ export class Lienzo {
   _zoomBoton(factor) {
     const base = this.raf ? this.destino : this.cam; // dos clics seguidos se acumulan
     this._pausar();
-    const m = this._margenes(); // zoom alrededor del centro del espacio libre
-    const px = m.izquierda + (this.vista.clientWidth - m.izquierda - m.derecha) / 2;
-    const py = m.arriba + (this.vista.clientHeight - m.arriba - m.abajo) / 2;
-    this._animar(this._zoomEn(factor, px, py, base), 200);
+    this._animar(this._zoomEn(factor, this.vista.clientWidth / 2, this.vista.clientHeight / 2, base), 200);
   }
 
   _mover(dx, dy) {

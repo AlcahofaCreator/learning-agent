@@ -4,7 +4,7 @@
 // en silencio y se sigue acumulando el texto.
 const MAX_REINICIOS = 5;
 
-export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = () => {}, alDesactivar = () => {} }) {
+export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = () => {} }) {
   const API = window.SpeechRecognition || window.webkitSpeechRecognition;
   // El texto va en su <span> para no borrar el ícono del micrófono; el detalle, en el tooltip.
   const desactivar = (texto, detalle) => {
@@ -12,7 +12,6 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = 
     boton.setAttribute("aria-disabled", "true");
     (boton.querySelector(".boton-voz-texto") || boton).textContent = texto;
     boton.title = detalle;
-    alDesactivar();
   };
   if (!API) {
     desactivar("Sin voz en este navegador", "Voz no disponible en este navegador; escribe tu mensaje con el botón de teclado");

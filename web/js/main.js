@@ -159,14 +159,12 @@ document.addEventListener("keydown", (e) => {
 
 // Escribir: el botón de teclado despliega la caja dentro de la burbuja de voz y la enfoca.
 // Se repliega al enviar o con Escape si está vacía; al replegarse la caja suelta el foco
-// para que Espacio vuelva a ser "hablar". Sin voz en el navegador se queda abierta.
-let formularioFijo = false;
-function ponerFormulario(abierto, enfocar = abierto) {
-  if (!abierto && formularioFijo) { caja.blur(); return; }
+// para que Espacio vuelva a ser "hablar".
+function ponerFormulario(abierto) {
   formulario.hidden = !abierto;
   botonEscribir.setAttribute("aria-expanded", String(abierto));
-  if (abierto && enfocar) caja.focus();
-  else if (!abierto) caja.blur();
+  if (abierto) caja.focus();
+  else caja.blur();
 }
 botonEscribir.addEventListener("click", () => ponerFormulario(formulario.hidden));
 caja.addEventListener("keydown", (e) => {
@@ -234,7 +232,6 @@ iniciarVoz({
   },
   alParcial: mostrarParcial,
   alError: (texto) => mostrarAviso("error", texto),
-  alDesactivar: () => { formularioFijo = true; ponerFormulario(true, false); },
   alTerminar: (t) => {
     escuchando = false;
     pintarEstado();

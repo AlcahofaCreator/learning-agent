@@ -195,14 +195,12 @@ function pintarPlan(plan, actual) {
   const enCurso = document.getElementById("plan-actual");
   const boton = document.getElementById("boton-plan");
   const contador = boton?.querySelector(".plan-contador");
-  const tituloPanel = document.querySelector(".plan-panel-titulo");
   lista.replaceChildren();
   puntos?.replaceChildren();
   const secciones = plan ? plan.secciones : [];
   const nombre = plan ? plan.titulo : "Sin clase todavía";
   titulo.textContent = nombre;
   titulo.title = plan ? nombre : "";
-  if (tituloPanel) tituloPanel.textContent = nombre;
   vacio.hidden = secciones.length > 0;
   const idxActual = secciones.findIndex((s) => s.id === actual);
   const i0 = Math.max(0, idxActual); // sin sección marcada: la primera
