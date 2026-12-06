@@ -24,6 +24,18 @@ from .voz.pronunciacion import Pronunciador
 from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
 
 
+# La página y sus archivos se revalidan en cada carga (con ETag, sin cambios responde 304):
+# si no, Chrome reutiliza por horas una versión vieja de los módulos tras actualizar el código.
+SIN_CACHE = {"Cache-Control": "no-cache"}
+
+
+class EstaticosSinCache(StaticFiles):
+    def file_response(self, *args, **kwargs) -> Response:
+        respuesta = super().file_response(*args, **kwargs)
+        respuesta.headers.update(SIN_CACHE)
+        return respuesta
+
+
 registro = logging.getLogger(__name__)
 
 
@@ -118,7 +130,7 @@ def crear_app(
 
     @app.get("/", include_in_schema=False)
     async def pagina() -> FileResponse:
-        return FileResponse(CARPETA_WEB / "index.html")
+        return FileResponse(CARPETA_WEB / "index.html", headers=SIN_CACHE)
 
     @app.websocket("/ws")
     async def ws(socket: WebSocket) -> None:
@@ -154,5 +166,5 @@ def crear_app(
     app.router.routes.extend(mcp_app.routes)
     app.router.routes.extend(mcp_voz_app.routes)
     app.mount("/muletillas", StaticFiles(directory=carpeta_muletillas), name="muletillas")
-    app.mount("/static", StaticFiles(directory=CARPETA_WEB), name="static")
+    app.mount("/static", EstaticosSinCache(directory=CARPETA_WEB), name="static")
     return app
