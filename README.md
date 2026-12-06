@@ -16,9 +16,9 @@ Diseño: [`docs/superpowers/specs/2026-12-01-tutor-voz-pizarron-design.md`](docs
    uv run tutor
    ```
 2. Abre **http://localhost:8765** en Chrome y permite el micrófono.
-3. **Mantén presionada la barra espaciadora** (o el botón **Hablar (Espacio)**) mientras hablas y suéltala al terminar. Para escribir, toca el botón del teclado junto a "Hablar": se despliega la caja de texto.
+3. **Toca la barra espaciadora** (o el botón **Hablar (Espacio)**) para abrir el micrófono, habla, y vuelve a tocarla para enviar. Para escribir, toca el botón del teclado junto a "Hablar": se despliega la caja de texto.
    - Pide tu clase, por ejemplo: *"Quiero una clase de distribución normal y estandarización"*.
-   - Para interrumpir al tutor, vuelve a presionar Espacio: se calla al instante, el pizarrón se pone al día y atiende tu duda.
+   - Para interrumpir al tutor, toca Espacio: se calla al instante, el pizarrón se pone al día y atiende tu duda.
    - El ícono de **conversación** (arriba a la derecha) muestra el historial de la clase.
    - Arriba al centro va el plan de la clase; el botón **"1/3"** lo despliega completo.
 

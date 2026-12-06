@@ -1,7 +1,7 @@
-// Reconocimiento de voz de "mantener para hablar" (Espacio o botón).
-// Una pulsación lógica = un alEmpezar y un alTerminar(textoTotal) al soltar.
-// Si el navegador corta el reconocedor con la tecla aún presionada, se reinicia
-// en silencio y se sigue acumulando el texto.
+// Reconocimiento de voz de "toca para hablar": un toque de Espacio (o un clic en el botón)
+// abre el micrófono y otro toque envía. Cada turno = un alEmpezar y un alTerminar(textoTotal).
+// Si el navegador corta el reconocedor mientras sigue abierto, se reinicia en silencio y se
+// sigue acumulando el texto.
 const MAX_REINICIOS = 5;
 
 export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = () => {} }) {
@@ -20,8 +20,7 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = 
 
   let rec = null;          // reconocedor en curso
   let actual = null;       // pulsación en curso: { acumulado, reinicios, liberada, esperando }
-  let sostenido = false;   // la tecla o el botón siguen presionados
-  let viaEspacio = false;
+  let sostenido = false;   // el micrófono está abierto (entre el primer y el segundo toque)
   let pendiente = false;   // se volvió a presionar mientras terminaba la pulsación anterior
   let bloqueado = false;
 
@@ -77,8 +76,8 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = 
         arrancar(p); // corte del navegador con la tecla presionada: seguir en silencio
         return;
       }
-      if (!fatal) alError("El reconocimiento de voz se detuvo; suelta para enviar lo que alcancé a oír.");
-      p.esperando = true; // se entrega al soltar
+      if (!fatal) alError("El reconocimiento de voz se detuvo; toca otra vez para enviar lo que alcancé a oír.");
+      p.esperando = true; // se entrega con el segundo toque
     };
     try {
       r.start();
@@ -98,18 +97,16 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = 
     arrancar(p);
   };
 
-  const presionar = (porEspacio) => {
-    if (sostenido) return;
+  const abrir = () => {
+    if (sostenido || bloqueado) return;
     sostenido = true;
-    viaEspacio = porEspacio;
     if (actual) { pendiente = true; return; } // espera a que termine la anterior
     iniciar();
   };
 
-  const soltar = () => {
+  const cerrar = () => {
     if (!sostenido) return;
     sostenido = false;
-    viaEspacio = false;
     pendiente = false;
     const p = actual;
     if (!p) return;
@@ -125,28 +122,21 @@ export function iniciarVoz({ boton, alEmpezar, alParcial, alTerminar, alError = 
     return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || t === "BUTTON" || t === "A" || el.isContentEditable;
   };
 
+  const alternar = () => (sostenido ? cerrar() : abrir());
+
   window.addEventListener("keydown", (e) => {
-    if (e.code !== "Space" || e.repeat || focoQueUsaEspacio()) return;
-    e.preventDefault();
-    presionar(true);
+    if (e.code !== "Space" || focoQueUsaEspacio()) return;
+    e.preventDefault(); // también las repeticiones de la tecla, para que no hagan scroll
+    if (!e.repeat) alternar();
   });
-  window.addEventListener("keyup", (e) => {
-    // Termina una pulsación de Espacio aunque el foco haya cambiado a mitad.
-    if (e.code !== "Space" || !(sostenido && viaEspacio)) return;
-    e.preventDefault();
-    soltar();
-  });
-  window.addEventListener("blur", soltar);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) soltar(); });
+  // Si la pestaña se oculta con el micrófono abierto, se envía lo que se alcanzó a oír.
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cerrar(); });
 
   const primario = (e) => e.button === 0 && e.isPrimary !== false;
   boton.addEventListener("pointerdown", (e) => {
     if (!primario(e)) return;
-    e.preventDefault();
-    presionar(false);
+    e.preventDefault(); // sin foco en el botón: Espacio sigue siendo "hablar"
+    alternar();
   });
-  boton.addEventListener("pointerup", (e) => { if (primario(e)) soltar(); });
-  boton.addEventListener("pointerleave", soltar);
-  boton.addEventListener("pointercancel", soltar);
   return { activo: true };
 }

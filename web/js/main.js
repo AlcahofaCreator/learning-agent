@@ -36,7 +36,7 @@ function pintarEstado() {
   boton.classList.toggle("activo", escuchando);
   boton.setAttribute("aria-pressed", String(escuchando));
   if (!boton.disabled) {
-    etiquetaVoz.textContent = escuchando ? "Te escucho… suelta" : "Hablar (Espacio)";
+    etiquetaVoz.textContent = escuchando ? "Te escucho… toca para enviar" : "Hablar (Espacio)";
   }
   if (escuchando) {
     if (!guardado) {

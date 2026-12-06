@@ -478,7 +478,7 @@ export class Lienzo {
       this._mover(-dx, -dy);
     }, { passive: false });
 
-    // Atajos (Espacio queda libre: es "mantener para hablar").
+    // Atajos (Espacio queda libre: es "toca para hablar").
     document.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       if (e.target?.closest?.("input, textarea, select, [contenteditable]")) return;
