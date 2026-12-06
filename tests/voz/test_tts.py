@@ -134,9 +134,9 @@ async def test_edge_falla_solo_tras_todos_los_intentos(monkeypatch):
 
 def test_tope_por_intento_crece_con_el_largo():
     edge = tts.EdgeTTS("es-MX-DaliaNeural", "+0%")
-    assert edge.espera_para("") == 4.0
-    assert edge.espera_para("x" * 400) == pytest.approx(4.0 + 0.012 * 400)
-    assert edge.cota("x" * 400) == pytest.approx(3 * (4.0 + 4.8))
+    assert edge.espera_para("") == 2.5
+    assert edge.espera_para("x" * 400) == pytest.approx(2.5 + 0.012 * 400)
+    assert edge.cota("x" * 400) == pytest.approx(3 * (2.5 + 4.8))
 
 
 async def test_edge_largo_no_se_corta_con_el_tope_base(monkeypatch):

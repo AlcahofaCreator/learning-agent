@@ -77,7 +77,7 @@ class Clase:
         muletillas: Muletillas,
         fabrica_proceso: Callable[[], ProcesoClaude],
         registro: Path,
-        umbral_muletilla: float = 1.5,
+        umbral_muletilla: float = 2.5,
         max_muletillas: int = 2,
         espera_init: float = 60.0,
     ) -> None:

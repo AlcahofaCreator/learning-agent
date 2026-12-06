@@ -33,7 +33,7 @@ class EdgeTTS:
     MAX_PARALELAS = 3
     SEGUNDOS_POR_CARACTER = 0.012
 
-    def __init__(self, voz: str, velocidad: str, espera_intento: float = 4.0, reintentos: int = 2) -> None:
+    def __init__(self, voz: str, velocidad: str, espera_intento: float = 2.5, reintentos: int = 2) -> None:
         self.voz = voz
         self.velocidad = velocidad
         self.espera_intento = espera_intento

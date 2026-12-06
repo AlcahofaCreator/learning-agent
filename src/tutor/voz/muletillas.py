@@ -16,10 +16,11 @@ registro = logging.getLogger(__name__)
 CATALOGO: dict[str, list[str]] = {
     # justo después de que el alumno habla
     "arranque": [
-        "Déjame pensarlo tantito.",
-        "Va, a ver…",
-        "Mmm, déjame ver.",
-        "Okey, vamos a verlo.",
+        # neutras: no adelantan nada de la respuesta, así no chocan si es corta ("Sí, es 5")
+        "Mmm…",
+        "A ver…",
+        "Okey…",
+        "Ajá…",
     ],
     # mientras corre una herramienta o un subagente
     "trabajando": [
