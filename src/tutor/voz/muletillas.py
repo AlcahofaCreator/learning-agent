@@ -17,7 +17,7 @@ CATALOGO: dict[str, list[str]] = {
     # justo después de que el alumno habla
     "arranque": [
         # neutras: no adelantan nada de la respuesta, así no chocan si es corta ("Sí, es 5")
-        "Mmm…",
+        "Hmm…",  # "Mmm" lo lee "eme eme eme"
         "A ver…",
         "Okey…",
         "Ajá…",
