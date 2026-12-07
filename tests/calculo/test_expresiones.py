@@ -135,3 +135,17 @@ def test_nombres_de_variable_legitimos(nombre):
 
 def test_seno_hiperbolico_tambien_se_escribe_senh():
     assert parsear("senh(x)") == parsear("sinh(x)") == sp.sinh(sp.Symbol("x"))
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("raiz(8, 3)", 2), ("sqrt(16, 4)", 2), ("raiz(9)", 3), ("raiz(9, 2)", 3),
+    ("raiz(x, 3)", sp.Symbol("x") ** sp.Rational(1, 3)),
+])
+def test_la_raiz_respeta_su_indice(texto, esperado):
+    assert parsear(texto) == esperado
+
+
+@pytest.mark.parametrize("malo", ["raiz(8, 0)", "raiz(2, 1/10^9)", "raiz(8, 3, 1)"])
+def test_la_raiz_rechaza_indices_que_no_sirven(malo):
+    with pytest.raises(ErrorCalculo):
+        parsear(malo)

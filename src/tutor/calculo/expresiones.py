@@ -50,13 +50,21 @@ _OPERACIONES = {
 }
 _SIGNOS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
+def _raiz(x: sp.Expr, indice: sp.Expr = sp.Integer(2)) -> sp.Expr:
+    """raiz(x) es la cuadrada y raiz(x, 3) la cúbica; `sp.sqrt` ignora el segundo argumento."""
+    if indice.is_zero:
+        raise ErrorCalculo("El índice de una raíz no puede ser cero.")
+    revisar_potencia(x, 1 / indice)
+    return sp.root(x, indice)
+
+
 _FUNCIONES: dict[str, object] = {
     "sin": sp.sin, "sen": sp.sin, "cos": sp.cos, "tan": sp.tan,
     "sec": sp.sec, "csc": sp.csc, "cot": sp.cot,
     "asin": sp.asin, "acos": sp.acos, "atan": sp.atan, "arcsen": sp.asin, "arccos": sp.acos, "arctan": sp.atan,
     "sinh": sp.sinh, "senh": sp.sinh, "cosh": sp.cosh, "tanh": sp.tanh, "asinh": sp.asinh, "acosh": sp.acosh, "atanh": sp.atanh,
     "exp": sp.exp, "log": sp.log, "ln": sp.log,
-    "sqrt": sp.sqrt, "raiz": sp.sqrt, "Abs": sp.Abs, "abs": sp.Abs,
+    "sqrt": _raiz, "raiz": _raiz, "Abs": sp.Abs, "abs": sp.Abs,
     "factorial": sp.factorial, "binomial": sp.binomial, "gamma": sp.gamma,
     "erf": sp.erf, "floor": sp.floor, "ceiling": sp.ceiling, "sign": sp.sign,
     "min": sp.Min, "max": sp.Max,
