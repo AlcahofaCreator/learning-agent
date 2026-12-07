@@ -18,9 +18,12 @@ node_modules/
 # Logs
 *.log
 
-# Configuración local de Claude Code
-.claude/settings.local.json
+# Configuración local de Claude Code (sesion/.claude/ sí es parte del tutor)
+/.claude/
+**/.claude/settings.local.json
+**/CLAUDE.local.md
 
-# Salidas de spikes
-scripts/spikes/*.jsonl
-scripts/spikes/audio/
+# Notas y pruebas locales
+/docs/
+/.superpowers/
+/scripts/spikes/
