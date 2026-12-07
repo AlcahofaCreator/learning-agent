@@ -21,6 +21,8 @@ BASE: dict[str, str] = {
     # nombres en escritura latina
     "alpha": "alfa", "theta": "teta", "mu": "mi-u", "nu": "ni-u", "xi": "csi", "rho": "ro",
     "phi": "fi", "chi": "ji", "upsilon": "ípsilon", "kappa": "capa", "epsilon": "épsilon",
+    # sin el acento, en algunas frases la lee en inglés ("seil")
+    "sale": "sále",
     # letras Unicode
     "α": "alfa", "β": "beta", "γ": "gamma", "δ": "delta", "ε": "épsilon", "θ": "teta",
     "κ": "capa", "λ": "lambda", "μ": "mi-u", "ν": "ni-u", "ξ": "csi", "π": "pi", "ρ": "ro",
@@ -32,6 +34,10 @@ BASE: dict[str, str] = {
     "∫": "integral", "∂": "parcial", "∇": "nabla", "²": "al cuadrado", "³": "al cubo",
     "×": "por", "÷": "entre",
 }
+
+# Mayúsculas solas que, tras un artículo, Dalia lee como números romanos ("la V" -> "la quinta").
+# Las minúsculas y las demás letras ya las lee bien.
+LETRAS: dict[str, str] = {"V": "uve", "X": "equis", "I": "i"}
 
 _ASCII = re.compile(r"[A-Za-z]+")
 _PALABRA = re.compile(r"\w+")
@@ -70,6 +76,7 @@ class Pronunciador:
                 self._palabras[k.lower()] = v
             else:
                 self._simbolos[k] = v
+        self._letras = {k: v for k, v in LETRAS.items() if k.lower() not in minusculas}
         partes = []
         if self._palabras:
             claves = sorted(self._palabras, key=len, reverse=True)
@@ -79,6 +86,9 @@ class Pronunciador:
                 despues = r"(?!\w)" if _TIENE_PALABRA.match(k[-1]) else ""
                 alternativas.append(antes + re.escape(k) + despues)
             partes.append(r"(?i:(?P<palabra>" + "|".join(alternativas) + r"))")
+        if self._letras:
+            # ² y ³ cuentan como \w, pero en "V²" la letra sí va sola
+            partes.append(r"(?P<letra>(?<!\w)[" + "".join(self._letras) + r"](?=[²³]|\W|$))")
         if self._simbolos:
             claves = sorted(self._simbolos, key=len, reverse=True)
             partes.append(r"(?P<simbolo>" + "|".join(map(re.escape, claves)) + r")")
@@ -111,6 +121,8 @@ class Pronunciador:
             nonlocal fin_con_espacio
             if m.group("palabra") is not None:
                 return self._palabras[m.group("palabra").lower()]
+            if m.group("letra") is not None:
+                return self._letras[m.group("letra")]
             # los signos se pegan al texto vecino: se les da espacio solo donde hace falta
             antes = m.string[m.start() - 1] if m.start() > 0 else " "
             despues = m.string[m.end()] if m.end() < len(m.string) else " "

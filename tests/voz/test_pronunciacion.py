@@ -1,6 +1,8 @@
 import json
 import logging
 
+import pytest
+
 from tutor.orquestador.fila import FilaTurno
 from tutor.voz.pronunciacion import Pronunciador, pronunciar
 from tutor.voz.tts import AlmacenAudio, Voz
@@ -159,3 +161,35 @@ async def test_frase_lleva_voz_solo_si_cambia():
     assert con["voz"] == "La media es mi-u."
     [sin] = await _frases("Hola a todos.", Voz(MotorEco()))
     assert "voz" not in sin
+
+
+@pytest.mark.parametrize("texto, dicho", [
+    ("Sale 32 pi tercios.", "sále 32 pi tercios."),
+    ("Si calculas sale 5.", "Si calculas sále 5."),
+    ("Le salen dos y usa el salero.", "Le salen dos y usa el salero."),
+])
+def test_sale_se_escribe_con_acento_para_que_no_suene_en_ingles(texto, dicho):
+    assert pronunciar(texto) == dicho
+
+
+@pytest.mark.parametrize("texto, dicho", [
+    ("La V está en phi.", "La uve está en fi."),
+    ("la V, la X y la I.", "la uve, la equis y la i."),
+    ("P(X=5)", "P(equis=5)"),
+    ("La V² crece", "La uve al cuadrado crece"),
+    ("V", "uve"),
+])
+def test_v_x_i_mayusculas_solas_son_letras_y_no_numeros_romanos(texto, dicho):
+    assert pronunciar(texto) == dicho
+
+
+@pytest.mark.parametrize("texto", [
+    "Error tipo II y tipo III.", "El IVA, Iván y Ximena.", "x, v e i van en minúscula.", "La C, la D, la L y la M.", "X1 y V_2",
+])
+def test_lo_demas_no_se_toma_como_letra_suelta(texto):
+    assert pronunciar(texto) == texto
+
+
+def test_el_usuario_manda_sobre_las_letras_y_sobre_sale():
+    p = Pronunciador({"V": "ve chica", "sale": "sale"})
+    assert p("La V sale de la X.") == "La ve chica sale de la equis."
