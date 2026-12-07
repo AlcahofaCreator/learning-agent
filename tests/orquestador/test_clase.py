@@ -392,6 +392,16 @@ async def test_interrupcion_sin_result_mata_el_proceso_avisa_y_sigue(en_memoria)
     assert t.count("turno_inicio") == 2 and t.count("turno_fin") == 1
 
 
+async def test_la_ultima_frase_se_recorta_antes_de_llegar_a_claude(en_memoria):
+    clase, ws, procesos, abrir = en_memoria
+    abrir([NORMAL, NORMAL])
+    await mensaje(clase, ws, "uno")
+    await esperar_tipo(ws, "turno_fin")
+    await clase.recibir(ws, {"tipo": "interrumpir", "ultima_frase": "  " + "a" * 500 + "b" * 5000})
+    await mensaje(clase, ws, "dos")
+    assert procesos[0].enviados[1] == f"[Te interrumpí. Alcanzaste a decir: «{'a' * 500}»]\ndos"
+
+
 async def test_proceso_muerto_entre_turnos_avisa_sesion_nueva(en_memoria):
     clase, ws, procesos, abrir = en_memoria
     abrir([NORMAL, NORMAL], [NORMAL])

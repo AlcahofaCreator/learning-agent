@@ -1,9 +1,19 @@
+import json
+import socket
+import threading
+import time
+
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
 
+from tutor import __main__ as principal
 from tutor.app import crear_app
 from tutor.config import Config
+from tutor.orquestador.clase import MAX_TEXTO
 
 
 def test_pagina_y_websocket_snapshot():
@@ -53,3 +63,38 @@ def test_ws_usa_el_puerto_que_recibe_la_app(tmp_path):
         with pytest.raises(WebSocketDisconnect):
             with c.websocket_connect("ws://localhost:9200/ws", headers={"Origin": "http://localhost:9123"}) as ws:
                 ws.receive_json()
+
+
+def test_el_servidor_corta_los_mensajes_enormes_del_ws(monkeypatch):
+    # Arranca uvicorn con los mismos parámetros que `uv run tutor`, en un puerto libre.
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        puerto = s.getsockname()[1]
+    monkeypatch.setenv("TUTOR_PUERTO", str(puerto))
+    llamadas = []
+    monkeypatch.setattr(principal.uvicorn, "run", lambda app, **opciones: llamadas.append((app, opciones)))
+    principal.main()
+    [(app, opciones)] = llamadas
+    servidor = uvicorn.Server(uvicorn.Config(app, **opciones))
+    hilo = threading.Thread(target=servidor.run, daemon=True)
+    hilo.start()
+    try:
+        limite = time.monotonic() + 15
+        while not servidor.started:
+            assert time.monotonic() < limite, "uvicorn no arrancó"
+            time.sleep(0.02)
+        with connect(f"ws://127.0.0.1:{puerto}/ws", open_timeout=15) as ws:
+            for _ in range(3):  # snapshot, historial y sesión
+                ws.recv(timeout=15)
+            # El mensaje legítimo más pesado: todo el texto que se acepta, en escapes \uXXXX\uXXXX.
+            # (Con un tipo desconocido, para no abrir Claude Code.)
+            ws.send(json.dumps({"tipo": "prueba", "texto": "😀" * MAX_TEXTO, "origen": "texto"}))
+            ws.ping().wait(15)
+            ws.send(json.dumps({"tipo": "prueba", "texto": "a" * 70_000}))
+            with pytest.raises(ConnectionClosed) as cierre:
+                ws.recv(timeout=15)
+            assert cierre.value.rcvd.code == 1009
+    finally:
+        servidor.should_exit = True
+        hilo.join(15)
+    assert not hilo.is_alive(), "uvicorn no se detuvo"

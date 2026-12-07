@@ -27,6 +27,7 @@ from .proceso import ErrorProceso, ProcesoClaude
 registro = logging.getLogger(__name__)
 
 MAX_TEXTO = 4000
+MAX_ULTIMA_FRASE = 500
 ESPERA_FIN_INTERRUPCION = 3.0
 AVISO_DESCONEXION = "El tutor se desconectó; tu próximo mensaje abre una sesión nueva."
 AVISO_ERROR_TURNO = "El tutor tuvo un problema al responder; vuelve a intentarlo."
@@ -146,7 +147,7 @@ class Clase:
                 await self._empezar(ws, texto.strip()[:MAX_TEXTO], t0)
         elif tipo == "interrumpir":
             ultima = msg.get("ultima_frase")
-            ultima = ultima.strip() if isinstance(ultima, str) and ultima.strip() else None
+            ultima = ultima.strip()[:MAX_ULTIMA_FRASE] if isinstance(ultima, str) and ultima.strip() else None
             async with self._candado:
                 await self._interrumpir(ultima, explicita=True)
         else:
