@@ -98,3 +98,24 @@ def test_el_servidor_corta_los_mensajes_enormes_del_ws(monkeypatch):
         servidor.should_exit = True
         hilo.join(15)
     assert not hilo.is_alive(), "uvicorn no se detuvo"
+
+
+def test_muletillas_solo_sirve_los_mp3_que_genera(tmp_path):
+    app = crear_app(config=Config(puerto=9123, datos=tmp_path / "d"))
+    carpeta = tmp_path / "d" / "cache" / "muletillas"
+    ajenos = ["pagina.html", "0123456789ab.html", "0123456789ab.mp3.html", "otro.mp3", "0123456789AB.mp3",
+              "0123456789ab.tmp"]
+    with TestClient(app, base_url="http://localhost:9123") as c:
+        limite = time.monotonic() + 15
+        while (elegida := app.state.muletillas.elegir("trabajando")) is None:
+            assert time.monotonic() < limite, "no se prepararon las muletillas"
+            time.sleep(0.02)
+        r = c.get(elegida["audio"])
+        assert r.status_code == 200 and r.content == b"mp3-falso"
+        assert r.headers["content-type"] == "audio/mpeg"
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+        (carpeta / "sub").mkdir()
+        for nombre in [*ajenos, "sub/0123456789ab.mp3"]:
+            (carpeta / nombre).write_text("<script>alert(1)</script>", encoding="utf-8")
+            assert c.get(f"/muletillas/{nombre}").status_code == 404, nombre

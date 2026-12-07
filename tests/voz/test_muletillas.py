@@ -1,4 +1,4 @@
-from tutor.voz.muletillas import CATALOGO, Muletillas
+from tutor.voz.muletillas import CATALOGO, NOMBRE_MP3, Muletillas
 
 
 class MotorContador:
@@ -57,3 +57,9 @@ async def test_muletillas_se_pronuncian_y_el_cache_depende_de_lo_hablado(tmp_pat
     assert "AHORITA lo saco." in m1.textos
     await Muletillas(tmp_path, m2, "v").preparar()  # otra pronunciación: solo se regenera lo que cambió
     assert m2.textos == ["Ahorita lo saco."]
+
+
+async def test_todos_los_archivos_generados_cumplen_el_patron(tmp_path):
+    await Muletillas(tmp_path, MotorContador(), "voz").preparar()
+    nombres = [r.name for r in tmp_path.iterdir()]
+    assert len(nombres) == 8 and all(NOMBRE_MP3.fullmatch(n) for n in nombres)

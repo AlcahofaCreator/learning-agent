@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import random
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from .pronunciacion import pronunciar
 from .tts import MotorTTS
 
 registro = logging.getLogger(__name__)
+
+NOMBRE_MP3 = re.compile(r"[0-9a-f]{12}\.mp3")  # los nombres que da Muletillas._archivo
 
 CATALOGO: dict[str, list[str]] = {
     # justo después de que el alumno habla

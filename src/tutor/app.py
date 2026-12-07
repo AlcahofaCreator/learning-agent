@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from .calculo.limite import precalentar
 from .config import CARPETA_WEB, Config, cargar_config
@@ -19,7 +20,7 @@ from .orquestador.clase import Clase
 from .orquestador.fila import HubDeVoz
 from .orquestador.proceso import ProcesoClaude, comando_claude
 from .pizarron.hub import PizarronHub
-from .voz.muletillas import Muletillas
+from .voz.muletillas import NOMBRE_MP3, Muletillas
 from .voz.pronunciacion import Pronunciador
 from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
 
@@ -36,6 +37,21 @@ class EstaticosSinCache(StaticFiles):
     def file_response(self, *args, **kwargs) -> Response:
         respuesta = super().file_response(*args, **kwargs)
         respuesta.headers.update(SIN_CACHE)
+        return respuesta
+
+
+class EstaticosMuletillas(StaticFiles):
+    """Solo los mp3 que genera Muletillas, siempre como audio: la carpeta está dentro de los datos y
+    cualquier otro archivo que aparezca ahí (una página, por ejemplo) no se sirve."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        if not NOMBRE_MP3.fullmatch(path):
+            return Response(status_code=404)
+        return await super().get_response(path, scope)
+
+    def file_response(self, *args, **kwargs) -> Response:
+        respuesta = super().file_response(*args, **kwargs)
+        respuesta.headers.update({"Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff"})
         return respuesta
 
 
@@ -177,6 +193,6 @@ def crear_app(
 
     app.router.routes.extend(mcp_app.routes)
     app.router.routes.extend(mcp_voz_app.routes)
-    app.mount("/muletillas", StaticFiles(directory=carpeta_muletillas), name="muletillas")
+    app.mount("/muletillas", EstaticosMuletillas(directory=carpeta_muletillas), name="muletillas")
     app.mount("/static", EstaticosSinCache(directory=CARPETA_WEB), name="static")
     return app
