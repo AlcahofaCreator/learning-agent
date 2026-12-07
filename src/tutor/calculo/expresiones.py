@@ -26,6 +26,14 @@ from sympy.parsing.sympy_parser import (
 )
 
 from .errores import ErrorCalculo
+from .topes import (
+    LARGO_MAXIMO,
+    PARENTESIS_MAXIMOS,
+    PROFUNDIDAD_MAXIMA,
+    TOPES,
+    revisar_decimal,
+    revisar_potencia,
+)
 
 # Capa 1: los únicos caracteres que se usan al escribir matemáticas. Las letras van una por
 # una o en rangos ASCII porque Python convierte otras letras Unicode (ancho completo, negritas
@@ -87,6 +95,10 @@ def _error(texto: str, detalle: str = "") -> ErrorCalculo:
     )
 
 
+def _anidada() -> ErrorCalculo:
+    return ErrorCalculo("La expresión tiene demasiados términos o está demasiado anidada. Divídela en partes más cortas.")
+
+
 def _es_funcion(valor: object) -> bool:
     return callable(valor) and not isinstance(valor, sp.Basic)
 
@@ -141,18 +153,43 @@ def _revisar(nodo: ast.AST, nombres: dict[str, object]) -> None:
         raise _NoPermitido("no es una expresión matemática")
 
 
+def _profundidad(arbol: ast.AST) -> int:
+    """Niveles del árbol, contados sin recursión para poder medir árboles de cualquier tamaño."""
+    niveles, capa = 0, [arbol]
+    while capa:
+        niveles += 1
+        capa = [hijo for nodo in capa for hijo in ast.iter_child_nodes(nodo) if isinstance(hijo, ast.expr)]
+    return niveles
+
+
+def _parentesis_anidados(texto: str) -> int:
+    abiertos = maximo = 0
+    for c in texto:
+        abiertos += (c == "(") - (c == ")")
+        maximo = max(maximo, abiertos)
+    return maximo
+
+
 def _evaluar(nodo: ast.AST, nombres: dict[str, object]) -> object:
-    """Calcula un árbol que ya pasó por `_revisar`."""
+    """Calcula un árbol que ya pasó por `_revisar`; revisa el tamaño de cada operación antes de hacerla."""
     if isinstance(nodo, ast.BinOp):
-        return _OPERACIONES[type(nodo.op)](_evaluar(nodo.left, nombres), _evaluar(nodo.right, nombres))
+        a, b = _evaluar(nodo.left, nombres), _evaluar(nodo.right, nombres)
+        if isinstance(nodo.op, ast.Pow):
+            revisar_potencia(a, b)
+        return _OPERACIONES[type(nodo.op)](a, b)
     if isinstance(nodo, ast.UnaryOp):
         return _SIGNOS[type(nodo.op)](_evaluar(nodo.operand, nombres))
     if isinstance(nodo, ast.Name):
         return nombres[nodo.id]
     if _es_generado(nodo):
+        if nodo.func.id == "Float":
+            revisar_decimal(nodo.args[0].value)
         return _GENERADOS[nodo.func.id](nodo.args[0].value)
     funcion = nombres[nodo.func.id] if isinstance(nodo.func, ast.Name) else _evaluar(nodo.func, nombres)
-    return funcion(*[_evaluar(arg, nombres) for arg in nodo.args])
+    args = [_evaluar(arg, nombres) for arg in nodo.args]
+    if funcion in TOPES:
+        TOPES[funcion](*args)
+    return funcion(*args)
 
 
 def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
@@ -164,12 +201,16 @@ def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
     if not isinstance(texto, str) or not texto.strip():
         raise _error(str(texto), "está vacía")
     texto = texto.strip()
+    if len(texto) > LARGO_MAXIMO:
+        raise ErrorCalculo(f"La expresión es demasiado larga ({len(texto)} caracteres; el máximo es {LARGO_MAXIMO}).")
     m = _NO_PERMITIDO.search(texto)
     if m:
         raise _error(texto, f"no se permite «{m.group(0) if m.group(0).isprintable() else repr(m.group(0))[1:-1]}»")
     reservada = next((p for p in _PALABRA.findall(texto) if keyword.iskeyword(p)), None)
     if reservada:
         raise _error(texto, f"no se permite «{reservada}»")
+    if _parentesis_anidados(texto) > PARENTESIS_MAXIMOS:
+        raise _anidada()
     variables = variables or []
     _validar_variables(variables)
     locales = dict(_FUNCIONES)
@@ -177,8 +218,12 @@ def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
         locales[nombre] = sp.Symbol(nombre)
     try:
         arbol = ast.parse(stringify_expr(texto, locales, _GENERADOS, _TRANSFORMACIONES), mode="eval").body
+        if _profundidad(arbol) > PROFUNDIDAD_MAXIMA:
+            raise _anidada()
         _revisar(arbol, locales)
         expr = _evaluar(arbol, locales)
+    except ErrorCalculo:
+        raise
     except _NoPermitido as e:
         raise _error(texto, str(e)) from e
     except Exception as e:  # SyntaxError, TypeError, TokenError…
