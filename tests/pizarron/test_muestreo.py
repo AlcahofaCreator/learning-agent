@@ -49,3 +49,11 @@ def test_polos_no_dibujan_lineas_verticales(expr, dom):
 def test_rango_no_finito_o_demasiado_ancho(rango):
     with pytest.raises(ErrorCalculo, match="dominio"):
         validar_rango(rango)
+
+
+@pytest.mark.parametrize("expr,x,esperado", [
+    ("erf(x)", 1.0, 0.8427007929), ("gamma(x)", 4.0, 6.0), ("factorial(x)", 4.0, 24.0), ("binomial(4, x)", 2.0, 6.0),
+    ("(1+erf(x/sqrt(2)))/2", 1.0, 0.8413447461),
+])
+def test_grafica_funciones_de_probabilidad(expr, x, esperado):
+    assert muestrear_2d(expr, (x, x + 1), n=2)["y"][0] == pytest.approx(esperado)

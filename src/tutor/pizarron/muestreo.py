@@ -41,7 +41,7 @@ def _funcion(expr: str, variables: list[str]) -> Callable:
             f"La expresión «{expr}» usa variables no permitidas ({', '.join(sobran)}). "
             f"Usa solo {', '.join(variables)}."
         )
-    return sp.lambdify([sp.Symbol(v) for v in variables], f, "numpy")
+    return sp.lambdify([sp.Symbol(v) for v in variables], f, ["scipy", "numpy"])
 
 
 def _evaluar(fn: Callable, *args: np.ndarray) -> np.ndarray:
