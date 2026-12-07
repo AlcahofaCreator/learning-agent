@@ -131,3 +131,7 @@ def test_rechaza_nombres_de_variable_invalidos(nombre):
 def test_nombres_de_variable_legitimos(nombre):
     s = sp.Symbol(nombre)
     assert parsear(f"{nombre}^2 + 1", [nombre]) == s**2 + 1 and simbolos([nombre]) == [s]
+
+
+def test_seno_hiperbolico_tambien_se_escribe_senh():
+    assert parsear("senh(x)") == parsear("sinh(x)") == sp.sinh(sp.Symbol("x"))
