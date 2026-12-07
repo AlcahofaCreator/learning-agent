@@ -202,6 +202,47 @@ def _no_finita(expr: sp.Expr) -> bool:
     return expr.has(sp.nan, sp.zoo, sp.oo, -sp.oo, sp.AccumBounds)
 
 
+# Intervalos donde se comparan dos expresiones con variables. Se pasa al siguiente solo si faltan
+# puntos con valor real: arcsen(x) pide |x| ≤ 1, raiz(x-5) pide x ≥ 5 y ln(-x) pide x < 0.
+_INTERVALOS = ((0.3, 2.7), (0.02, 0.98), (3.0, 30.0), (-0.98, -0.02), (-30.0, -3.0))
+_PUNTOS_A_COMPARAR = 5
+
+
+def _cercanos(valor: float, esperado: float, margen: float) -> bool:
+    """Si lo esperado es diminuto, el margen se reduce al 5 % de su valor para no aceptar un cero."""
+    if abs(esperado) > 1e-12:
+        margen = min(margen, 0.05 * abs(esperado))
+    return abs(valor - esperado) <= margen
+
+
+def _valor_finito(expr: Any) -> float | None:
+    v = _valor(expr)
+    return v if v is not None and math.isfinite(v) else None
+
+
+def _comparar_en_puntos(r: sp.Expr, e: sp.Expr, libres: list, tolerancia: float) -> dict:
+    def texto(v: float | None) -> str:
+        return "no da un valor real" if v is None else f"da {v:.6g}"
+
+    rnd = random.Random(0)
+    comparados = 0
+    for intervalo in _INTERVALOS:
+        for _ in range(_PUNTOS_A_COMPARAR):
+            sub = {s: sp.Float(rnd.uniform(*intervalo)) for s in libres}
+            vr, ve = _valor_finito(r.subs(sub)), _valor_finito(e.subs(sub))
+            if vr is None and ve is None:
+                continue
+            if vr is None or ve is None or not _cercanos(vr, ve, tolerancia * max(1.0, abs(ve))):
+                donde = ", ".join(f"{k}={float(v):.3g}" for k, v in sub.items())
+                return {"correcta": False,
+                        "detalle": f"No son equivalentes: por ejemplo en {donde} "
+                                   f"tu respuesta {texto(vr)} y la esperada {texto(ve)}."}
+            comparados += 1
+        if comparados >= 3:
+            return {"correcta": True, "detalle": "Coincide numéricamente en varios puntos."}
+    return {"correcta": False, "detalle": "No encontré suficientes valores reales para comparar las dos expresiones."}
+
+
 def comprobar_respuesta(respuesta: str, esperada: str, tolerancia: float = 1e-6) -> dict:
     """Compara la respuesta del estudiante con la esperada (simbólica o numéricamente)."""
     r, e = parsear(respuesta), parsear(esperada)
@@ -218,17 +259,8 @@ def comprobar_respuesta(respuesta: str, esperada: str, tolerancia: float = 1e-6)
         vr, ve = _valor(r), _valor(e)
         if vr is not None and ve is not None:
             dif = abs(vr - ve)
-            if dif <= tolerancia:
+            if _cercanos(vr, ve, tolerancia):
                 return {"correcta": True, "detalle": f"Coincide numéricamente (diferencia {dif:.2g})."}
             return {"correcta": False, "detalle": f"Da {vr:.6g} y se esperaba {ve:.6g}."}
         return {"correcta": False, "detalle": "No son equivalentes."}
-    rnd = random.Random(0)
-    for _ in range(5):
-        sub = {s: sp.Float(rnd.uniform(0.3, 2.7)) for s in libres}
-        vr, ve = _valor(r.subs(sub)), _valor(e.subs(sub))
-        comparables = vr is not None and ve is not None and math.isfinite(vr) and math.isfinite(ve)
-        if not comparables or abs(vr - ve) > tolerancia * max(1.0, abs(ve)):
-            return {"correcta": False,
-                    "detalle": f"No son equivalentes: por ejemplo en {', '.join(f'{k}={float(v):.3g}' for k, v in sub.items())} "
-                               f"tu respuesta da {vr if vr is None else f'{vr:.6g}'} y la esperada {ve if ve is None else f'{ve:.6g}'}."}
-    return {"correcta": True, "detalle": "Coincide numéricamente en varios puntos."}
+    return _comparar_en_puntos(r, e, libres, tolerancia)

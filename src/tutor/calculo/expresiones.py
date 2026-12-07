@@ -55,6 +55,8 @@ def _raiz(x: sp.Expr, indice: sp.Expr = sp.Integer(2)) -> sp.Expr:
     if indice.is_zero:
         raise ErrorCalculo("El índice de una raíz no puede ser cero.")
     revisar_potencia(x, 1 / indice)
+    if x.is_negative and indice.is_odd:
+        return -sp.root(-x, indice)  # la raíz real: raiz(-8, 3) = -2
     return sp.root(x, indice)
 
 
@@ -84,8 +86,13 @@ _GENERADOS: dict[str, object] = {
 }
 
 
+# "xsen(x)" no es x*s*e*n*(x): si el nombre de una función va pegado a otra letra, se avisa.
+_NOMBRES_DE_FUNCION = tuple(n for n, f in _FUNCIONES.items() if len(n) > 2 and callable(f) and not isinstance(f, sp.Basic))
+
+
 def _partir(nombre: str) -> bool:
-    return len(nombre) > 1 and nombre not in PARAMETROS and all(c in _LETRAS_PARTIBLES for c in nombre)
+    return (len(nombre) > 1 and nombre not in PARAMETROS and all(c in _LETRAS_PARTIBLES for c in nombre)
+            and not any(f in nombre for f in _NOMBRES_DE_FUNCION))
 
 
 _TRANSFORMACIONES = (
@@ -221,11 +228,12 @@ def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
         raise _anidada()
     variables = variables or []
     _validar_variables(variables)
+    codigo = texto.replace("π", " pi ").strip()  # con espacios, para que 2πr sea 2*pi*r
     locales = dict(_FUNCIONES)
     for nombre in (*PARAMETROS, *variables):
         locales[nombre] = sp.Symbol(nombre)
     try:
-        arbol = ast.parse(stringify_expr(texto, locales, _GENERADOS, _TRANSFORMACIONES), mode="eval").body
+        arbol = ast.parse(stringify_expr(codigo, locales, _GENERADOS, _TRANSFORMACIONES), mode="eval").body
         if _profundidad(arbol) > PROFUNDIDAD_MAXIMA:
             raise _anidada()
         _revisar(arbol, locales)
