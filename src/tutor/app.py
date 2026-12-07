@@ -11,7 +11,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.types import Scope
+from starlette.datastructures import MutableHeaders
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .calculo.limite import precalentar
 from .config import CARPETA_WEB, Config, cargar_config
@@ -53,6 +55,24 @@ class EstaticosMuletillas(StaticFiles):
         respuesta = super().file_response(*args, **kwargs)
         respuesta.headers.update({"Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff"})
         return respuesta
+
+
+class SinMarcos:
+    """Impide que otra página muestre el pizarrón en un marco, para que no pueda provocar clics en
+    él. Es ASGI puro: no retiene las respuestas en flujo de /mcp."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def enviar(mensaje: Message) -> None:
+            if mensaje["type"] == "http.response.start":
+                MutableHeaders(scope=mensaje).update(
+                    {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
+                )
+            await send(mensaje)
+
+        await self.app(scope, receive, enviar)
 
 
 registro = logging.getLogger(__name__)
@@ -139,7 +159,12 @@ def crear_app(
         calentando.cancel()
         preparando.cancel()
 
-    app = FastAPI(title="Pizarrón del tutor", lifespan=ciclo_de_vida)
+    app = FastAPI(
+        title="Pizarrón del tutor", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None, openapi_url=None
+    )
+    # Un dominio ajeno que se haga apuntar a 127.0.0.1 (DNS rebinding) llega con su propio Host.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(ANFITRIONES))
+    app.add_middleware(SinMarcos)
     app.state.hub = hub
     app.state.mcp = mcp
     app.state.config = config

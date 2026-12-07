@@ -6,6 +6,7 @@ import time
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
@@ -16,16 +17,19 @@ from tutor.config import Config
 from tutor.orquestador.clase import MAX_TEXTO
 
 
+URL = "http://localhost:8765"  # el servidor no responde al Host "testserver" que pone TestClient
+
+
 def test_pagina_y_websocket_snapshot():
-    with TestClient(crear_app()) as c:
+    with TestClient(crear_app(), base_url=URL) as c:
         assert c.get("/").status_code == 200
-        with c.websocket_connect("/ws") as ws:
+        with c.websocket_connect("ws://localhost:8765/ws") as ws:
             assert ws.receive_json()["tipo"] == "snapshot"
 
 
 def test_la_pagina_y_sus_archivos_siempre_se_revalidan():
     # Sin esto Chrome reutiliza un voz.js viejo de su caché tras actualizar el código.
-    with TestClient(crear_app()) as c:
+    with TestClient(crear_app(), base_url=URL) as c:
         for ruta in ("/", "/static/js/voz.js", "/static/estilos.css"):
             r = c.get(ruta)
             assert r.status_code == 200, ruta
@@ -119,3 +123,31 @@ def test_muletillas_solo_sirve_los_mp3_que_genera(tmp_path):
         for nombre in [*ajenos, "sub/0123456789ab.mp3"]:
             (carpeta / nombre).write_text("<script>alert(1)</script>", encoding="utf-8")
             assert c.get(f"/muletillas/{nombre}").status_code == 404, nombre
+
+
+def test_no_publica_la_documentacion_de_la_api():
+    with TestClient(crear_app(), base_url=URL) as c:
+        for ruta in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
+            assert c.get(ruta).status_code == 404, ruta
+
+
+def test_solo_responde_a_los_nombres_locales():
+    # Con DNS rebinding, el dominio de otra página apunta a 127.0.0.1 y llega con su propio Host.
+    with TestClient(crear_app(), base_url=URL) as c:
+        for host in ("localhost:8765", "127.0.0.1:8765"):
+            assert c.get("/", headers={"Host": host}).status_code == 200, host
+        for host in ("ejemplo.com", "ejemplo.com:8765", "localhost.ejemplo.com:8765", "testserver"):
+            for ruta in ("/", "/static/js/voz.js", "/audio/nada", "/mcp"):
+                assert c.get(ruta, headers={"Host": host}).status_code == 400, (host, ruta)
+        with pytest.raises(WebSocketDenialResponse) as rechazo:
+            with c.websocket_connect("ws://ejemplo.com:8765/ws") as ws:
+                ws.receive_json()
+        assert rechazo.value.status_code == 400
+
+
+def test_ninguna_pagina_puede_meter_el_pizarron_en_un_marco():
+    with TestClient(crear_app(), base_url=URL) as c:
+        for ruta in ("/", "/static/index.html", "/no-existe"):
+            r = c.get(ruta)
+            assert r.headers.get("x-frame-options") == "DENY", ruta
+            assert r.headers.get("content-security-policy") == "frame-ancestors 'none'", ruta
