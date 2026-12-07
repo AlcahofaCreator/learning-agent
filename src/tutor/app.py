@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -122,12 +123,22 @@ def crear_app(
     muletillas = Muletillas(carpeta_muletillas, motor, config.voz, pronunciador)
     almacen = AlmacenAudio()
     hub_voz = HubDeVoz(hub)
+    # Explícita, para no depender de lo que el SDK de MCP active por defecto.
+    seguridad_mcp = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[f"{anfitrion}:{puerto}" for anfitrion in ANFITRIONES],
+        allowed_origins=origenes,
+    )
     mcp = crear_mcp(hub)
     # La ruta /mcp de la app MCP se agrega tal cual a FastAPI: responde sin redirección.
-    mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", stateless_http=True)
+    mcp_app = mcp.streamable_http_app(
+        streamable_http_path="/mcp", stateless_http=True, transport_security=seguridad_mcp
+    )
     # Segundo MCP, el que usa el tutor por voz: sus dibujos pasan por la fila del turno.
     mcp_voz = crear_mcp(hub_voz)
-    mcp_voz_app = mcp_voz.streamable_http_app(streamable_http_path="/mcp-voz", stateless_http=True)
+    mcp_voz_app = mcp_voz.streamable_http_app(
+        streamable_http_path="/mcp-voz", stateless_http=True, transport_security=seguridad_mcp
+    )
     # El Claude Code de la clase por voz solo ve este servidor MCP, con el nombre `pizarron`.
     mcp_json = config.datos / "cache" / "mcp-voz.json"
     mcp_json.parent.mkdir(parents=True, exist_ok=True)

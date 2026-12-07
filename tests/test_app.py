@@ -151,3 +151,24 @@ def test_ninguna_pagina_puede_meter_el_pizarron_en_un_marco():
             r = c.get(ruta)
             assert r.headers.get("x-frame-options") == "DENY", ruta
             assert r.headers.get("content-security-policy") == "frame-ancestors 'none'", ruta
+
+
+INICIALIZAR = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "clientInfo": {"name": "prueba", "version": "0"}}}
+
+
+@pytest.mark.parametrize("ruta", ["/mcp", "/mcp-voz"])
+def test_los_mcp_solo_aceptan_el_origen_y_el_host_de_la_app(tmp_path, ruta):
+    app = crear_app(config=Config(puerto=9123, datos=tmp_path / "d"))
+    with TestClient(app, base_url="http://localhost:9123") as c:
+        def estado(**encabezados) -> int:
+            aceptar = {"Accept": "application/json, text/event-stream"}
+            return c.post(ruta, headers=aceptar | encabezados, json=INICIALIZAR).status_code
+
+        assert estado() == 200  # Claude Code no manda Origin
+        for anfitrion in ("localhost:9123", "127.0.0.1:9123"):
+            assert estado(Host=anfitrion, Origin=f"http://{anfitrion}") == 200, anfitrion
+        for origen in ("https://ejemplo.com", "null", "http://localhost:9124", "http://localhost:9123.ejemplo.com"):
+            assert estado(Origin=origen) == 403, origen
+        assert estado(Host="localhost:9124") == 421
