@@ -1,4 +1,12 @@
-from tutor.pizarron.figuras import figura_2d, figura_histograma, figura_superficie
+import json
+import math
+
+import pytest
+
+from tutor.calculo.errores import ErrorCalculo
+from tutor.pizarron.figuras import figura_2d, figura_campo, figura_histograma, figura_superficie
+
+INF, NAN = math.inf, math.nan
 
 
 def test_figura_2d_con_sombreado_y_puntos():
@@ -22,3 +30,59 @@ def test_rango_y_robusto_ante_picos():
     f = figura_2d([{"expr": "1/x^2"}], (-1, 1))
     lo, hi = f["layout"]["yaxis"]["range"]
     assert hi < 1000
+
+
+# --- solo números finitos: NaN e Infinity no son JSON y la página no podría leer el mensaje ---
+
+@pytest.mark.parametrize("nombre,params", [
+    ("normal", {"mu": NAN, "sigma": 1}),
+    ("normal", {"mu": "nan", "sigma": 1}),
+    ("normal", {"mu": 10**400, "sigma": 1}),
+    ("normal", {"mu": 0, "sigma": 1e308}),  # finitos, pero la curva se sale de los números
+    ("poisson", {"lam": INF}),
+    ("exponencial", {"lam": INF}),
+    ("exponencial", {"lam": 1e-320}),
+    ("uniforme", {"a": -INF, "b": INF}),
+    ("uniforme", {"a": -1e308, "b": 1e308}),
+])
+def test_distribucion_no_finita_es_error(nombre, params):
+    with pytest.raises(ErrorCalculo):
+        figura_histograma(distribucion={"nombre": nombre, "params": params})
+
+
+@pytest.mark.parametrize("datos", [[1, NAN], [1, INF], [1, 10**400], [-1e308, 1e308]])
+def test_datos_no_finitos_son_error(datos):
+    with pytest.raises(ErrorCalculo, match="finito"):
+        figura_histograma(datos)
+
+
+@pytest.mark.parametrize("punto", [{"x": NAN, "y": 0}, {"x": 0, "y": -INF}, {"x": 10**400, "y": 0}])
+def test_puntos_no_finitos_son_error(punto):
+    with pytest.raises(ErrorCalculo, match="finito"):
+        figura_2d([{"expr": "x"}], (0, 1), puntos=[punto])
+
+
+@pytest.mark.parametrize("sombrear", [
+    {"desde": NAN, "hasta": 1}, {"desde": 0, "hasta": NAN}, {"indice": INF, "desde": 0, "hasta": 1},
+])
+def test_sombreado_que_no_es_numero_es_error(sombrear):
+    with pytest.raises(ErrorCalculo, match="sombreado"):
+        figura_2d([{"expr": "x"}], (0, 1), sombrear=sombrear)
+
+
+def test_sombrear_una_cola_infinita_se_recorta_al_dominio():
+    f = figura_2d([{"expr": "x"}], (0, 1), sombrear={"desde": "-inf", "hasta": INF})
+    assert (f["data"][1]["x"][0], f["data"][1]["x"][-1]) == (0, 1)
+
+
+@pytest.mark.parametrize("F", [["1e-320*x", "0"], ["1.7e308", "1.7e308"]])
+def test_campo_que_no_se_puede_escalar_es_error(F):
+    with pytest.raises(ErrorCalculo):
+        figura_campo(F, (-1, 1))
+
+
+def test_los_polos_siguen_siendo_huecos():
+    assert None in figura_2d([{"expr": "1/(x-1)"}], (0, 2))["data"][0]["y"]
+    superficie = figura_superficie("log(x)", (-1, 1), (-1, 1))
+    assert superficie["data"][0]["z"][0][0] is None
+    json.dumps(superficie, allow_nan=False)

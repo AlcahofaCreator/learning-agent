@@ -3,7 +3,7 @@ import math
 import pytest
 
 from tutor.calculo.errores import ErrorCalculo
-from tutor.pizarron.muestreo import muestrear_2d, muestrear_campo, muestrear_superficie
+from tutor.pizarron.muestreo import muestrear_2d, muestrear_campo, muestrear_superficie, validar_rango
 
 
 def test_singularidad_deja_huecos_no_infinitos():
@@ -43,3 +43,9 @@ def _sin_lineas_falsas(r):
 @pytest.mark.parametrize("expr,dom", [("1/x", (-2, 2)), ("tan(x)", (-3.14159, 3.14159)), ("1/(x-1)", (-1, 3))])
 def test_polos_no_dibujan_lineas_verticales(expr, dom):
     assert _sin_lineas_falsas(muestrear_2d(expr, dom))
+
+
+@pytest.mark.parametrize("rango", [(-1e308, 1e308), (math.nan, 1), (0, math.inf), (0, 10**400)])
+def test_rango_no_finito_o_demasiado_ancho(rango):
+    with pytest.raises(ErrorCalculo, match="dominio"):
+        validar_rango(rango)

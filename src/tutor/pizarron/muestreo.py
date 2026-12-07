@@ -17,10 +17,12 @@ _LIMITE_Y = 1e6
 def validar_rango(r: Sequence[float], nombre: str = "dominio") -> tuple[float, float]:
     try:
         a, b = float(r[0]), float(r[1])
-    except (TypeError, ValueError, IndexError) as e:
+    except (TypeError, ValueError, IndexError, OverflowError) as e:
         raise ErrorCalculo(f"El {nombre} debe ser una pareja de números [a, b].") from e
     if not (math.isfinite(a) and math.isfinite(b)) or a >= b:
         raise ErrorCalculo(f"El {nombre} [{r[0]}, {r[1]}] no es válido: necesito a < b y ambos finitos.")
+    if not math.isfinite(b - a):
+        raise ErrorCalculo(f"El {nombre} [{r[0]}, {r[1]}] es demasiado ancho para graficarlo.")
     return a, b
 
 

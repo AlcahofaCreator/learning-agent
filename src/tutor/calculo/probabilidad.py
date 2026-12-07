@@ -8,8 +8,9 @@ Convenciones de clase:
 
 from __future__ import annotations
 
+import math
 from collections import Counter
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import numpy as np
 from scipy import stats
@@ -33,6 +34,22 @@ DISTRIBUCIONES: dict[str, tuple[tuple[str, ...], bool, Callable[..., Any]]] = {
 OPERACIONES = ("densidad", "acumulada", "cola", "intervalo", "cuantil", "resumen")
 
 
+def finitos(valores: Iterable[Any], que: str) -> list[float]:
+    """Los valores como float; error si alguno no es finito o si la distancia entre ellos no lo es.
+
+    NaN e Infinity no existen en JSON: un solo valor así deja ilegible todo el mensaje.
+    Lo que no es un número lanza TypeError o ValueError, como `float`.
+    """
+    try:
+        numeros = [float(v) for v in valores]
+        validos = all(map(math.isfinite, numeros)) and (not numeros or math.isfinite(max(numeros) - min(numeros)))
+    except OverflowError:  # un entero que no cabe en un float
+        validos = False
+    if not validos:
+        raise ErrorCalculo(f"{que} deben ser números finitos (ni NaN, ni infinito, ni valores desmesurados).")
+    return numeros
+
+
 def _validar_params(nombre: str, params: dict) -> None:
     p = params
     reglas = {
@@ -42,7 +59,7 @@ def _validar_params(nombre: str, params: dict) -> None:
         "hipergeometrica": lambda: all(float(p[k]).is_integer() for k in ("N", "K", "n"))
         and 0 <= p["K"] <= p["N"] and 0 <= p["n"] <= p["N"],
         "normal": lambda: p["sigma"] > 0,
-        "exponencial": lambda: p["lam"] > 0,
+        "exponencial": lambda: p["lam"] > 0 and math.isfinite(1 / p["lam"]),
         "uniforme": lambda: p["a"] < p["b"],
         "t": lambda: p["gl"] > 0,
         "chi2": lambda: p["gl"] > 0,
@@ -65,7 +82,7 @@ def construir(nombre: str, params: dict | None):
             f"(requiere {', '.join(requeridos)})."
         )
     try:
-        valores = {k: float(params[k]) for k in requeridos}
+        valores = dict(zip(requeridos, finitos((params[k] for k in requeridos), f"Los parámetros de {nombre}")))
     except (TypeError, ValueError) as e:
         raise ErrorCalculo(f"Los parámetros de {nombre} deben ser números: {params}.") from e
     _validar_params(nombre, valores)
@@ -81,7 +98,10 @@ def es_discreta(nombre: str) -> bool:
 def _requiere(valor: float | None, nombre: str, operacion: str) -> float:
     if valor is None:
         raise ErrorCalculo(f"La operación «{operacion}» necesita el valor «{nombre}».")
-    return float(valor)
+    valor = float(valor)
+    if math.isnan(valor):  # ±infinito sí vale: P(X ≤ b) es el intervalo de −∞ a b
+        raise ErrorCalculo(f"El valor «{nombre}» no es un número.")
+    return valor
 
 
 def distribucion(nombre: str, params: dict, operacion: str, x: float | None = None,
@@ -135,9 +155,12 @@ def estadistica(datos: list[float]) -> dict:
     if not datos or len(datos) < 1:
         raise ErrorCalculo("Necesito al menos un dato.")
     try:
-        arr = np.asarray([float(v) for v in datos])
+        arr = np.asarray(finitos(datos, "Los datos"))
     except (TypeError, ValueError) as e:
         raise ErrorCalculo("Todos los datos deben ser números.") from e
+    with np.errstate(all="ignore"):
+        if not math.isfinite(np.var(arr)):
+            raise ErrorCalculo("Los datos son demasiado grandes para calcular su varianza.")
     conteo = Counter(arr.tolist())
     maximo = max(conteo.values())
     moda = sorted(v for v, c in conteo.items() if c == maximo) if maximo > 1 else []

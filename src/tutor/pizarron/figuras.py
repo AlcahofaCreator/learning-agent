@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Literal
 
 import numpy as np
 
 from ..calculo.errores import ErrorCalculo
-from ..calculo.probabilidad import construir, soporte_discreto
+from ..calculo.probabilidad import construir, finitos, soporte_discreto
 from .muestreo import muestrear_2d, muestrear_campo, muestrear_superficie, rango_y_robusto, validar_rango
 
 COLORES = ["#1f6feb", "#d1495b", "#2a9d8f", "#e9a03b", "#7b5ea7"]
@@ -24,6 +25,18 @@ def _layout(**extra) -> dict:
     }
     base.update(extra)
     return base
+
+
+def _figura(data: list[dict], layout: dict) -> dict:
+    """Arma la figura y exige que sea JSON válido: ni NaN ni Infinity (los huecos son None)."""
+    figura = {"data": data, "layout": layout}
+    try:
+        json.dumps(figura, allow_nan=False)
+    except ValueError as e:
+        raise ErrorCalculo(
+            "La gráfica sale con números desmesurados o no finitos. Prueba con valores más moderados."
+        ) from e
+    return figura
 
 
 def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
@@ -43,7 +56,9 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
         try:
             i = int(sombrear.get("indice", 0))
             desde, hasta = float(sombrear["desde"]), float(sombrear["hasta"])
-        except (KeyError, TypeError, ValueError) as e:
+            if math.isnan(desde) or math.isnan(hasta):  # ±infinito sí vale: se recorta al dominio
+                raise ValueError("NaN")
+        except (KeyError, TypeError, ValueError, OverflowError) as e:
             raise ErrorCalculo('El sombreado debe ser {"indice": 0, "desde": a, "hasta": b}.') from e
         if not 0 <= i < len(funciones):
             raise ErrorCalculo(f"El sombreado apunta a la función {i}, que no existe.")
@@ -56,8 +71,8 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
                      "opacity": 0.35})
     if puntos:
         try:
-            xs = [float(p["x"]) for p in puntos]
-            ys = [float(p["y"]) for p in puntos]
+            xs = finitos((p["x"] for p in puntos), "Las x de los puntos")
+            ys = finitos((p["y"] for p in puntos), "Las y de los puntos")
         except (KeyError, TypeError, ValueError) as e:
             raise ErrorCalculo('Cada punto debe ser {"x": número, "y": número, "etiqueta": "..."}.') from e
         data.append({"type": "scatter", "mode": "markers+text", "x": xs, "y": ys,
@@ -68,7 +83,7 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
     rango = rango_y_robusto(todas_y)
     if rango:
         layout["yaxis"] = {**layout["yaxis"], "range": rango}
-    return {"data": data, "layout": layout}
+    return _figura(data, layout)
 
 
 def figura_histograma(datos: list[float] | None = None, distribucion: dict | None = None) -> dict:
@@ -76,28 +91,28 @@ def figura_histograma(datos: list[float] | None = None, distribucion: dict | Non
         raise ErrorCalculo("Para el histograma indica datos o una distribución, pero no ambos.")
     if datos is not None:
         try:
-            xs = [float(v) for v in datos]
+            xs = finitos(datos, "Los datos del histograma")
         except (TypeError, ValueError) as e:
             raise ErrorCalculo("Los datos del histograma deben ser números.") from e
         if not xs:
             raise ErrorCalculo("El histograma necesita al menos un dato.")
-        return {"data": [{"type": "histogram", "x": xs, "marker": {"color": COLORES[0]}, "opacity": 0.85}],
-                "layout": _layout(bargap=0.05)}
+        return _figura([{"type": "histogram", "x": xs, "marker": {"color": COLORES[0]}, "opacity": 0.85}],
+                       _layout(bargap=0.05))
     if not isinstance(distribucion, dict) or "nombre" not in distribucion:
         raise ErrorCalculo('La distribución debe ser {"nombre": "...", "params": {...}}.')
     nombre, params = distribucion["nombre"], distribucion.get("params", {})
     d, discreta = construir(nombre, params)
     if discreta:
         ks = soporte_discreto(nombre, params)
-        return {"data": [{"type": "bar", "x": ks, "y": [float(d.pmf(k)) for k in ks],
-                          "marker": {"color": COLORES[0]}}],
-                "layout": _layout(bargap=0.15)}
+        return _figura([{"type": "bar", "x": ks, "y": [float(d.pmf(k)) for k in ks],
+                         "marker": {"color": COLORES[0]}}],
+                       _layout(bargap=0.15))
     a, b = float(d.ppf(0.001)), float(d.ppf(0.999))
     xs = np.linspace(a, b, 400)
     ys = [float(v) if math.isfinite(v) else None for v in d.pdf(xs)]
-    return {"data": [{"type": "scatter", "mode": "lines", "x": xs.tolist(), "y": ys,
-                      "line": {"color": COLORES[0], "width": 3}}],
-            "layout": _layout()}
+    return _figura([{"type": "scatter", "mode": "lines", "x": xs.tolist(), "y": ys,
+                     "line": {"color": COLORES[0], "width": 3}}],
+                   _layout())
 
 
 def figura_superficie(expr: str, rango_x, rango_y,
@@ -119,7 +134,7 @@ def figura_superficie(expr: str, rango_x, rango_y,
         if modo == "ambos":
             layout["xaxis"] = {"domain": [0.62, 1], "title": {"text": "x"}}
             layout["yaxis"] = {"title": {"text": "y"}}
-    return {"data": data, "layout": layout}
+    return _figura(data, layout)
 
 
 def figura_campo(F, rango) -> dict:
@@ -128,6 +143,8 @@ def figura_campo(F, rango) -> dict:
     puntos = muestrear_campo(F, (a, b), n=n)
     celda = (b - a) / (n - 1)
     mag_max = max((math.hypot(p["u"], p["v"]) for p in puntos), default=0.0)
+    if not math.isfinite(mag_max):
+        raise ErrorCalculo("Los vectores del campo son demasiado grandes para dibujarlos en ese rango.")
     escala = 0.8 * celda / mag_max if mag_max > 0 else 0.0
     xs: list = []
     ys: list = []
@@ -146,4 +163,4 @@ def figura_campo(F, rango) -> dict:
                 ys += [y1, y1 + punta * math.sin(ang + giro), None]
     data = [{"type": "scatter", "mode": "lines", "x": xs, "y": ys,
              "line": {"color": COLORES[0], "width": 2}, "hoverinfo": "skip"}]
-    return {"data": data, "layout": _layout(yaxis={"scaleanchor": "x", "zeroline": True})}
+    return _figura(data, _layout(yaxis={"scaleanchor": "x", "zeroline": True}))

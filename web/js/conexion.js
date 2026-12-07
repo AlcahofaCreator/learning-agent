@@ -6,7 +6,16 @@ export function conectar(onMensaje, onEstado) {
   const abrir = () => {
     ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => { espera = 500; onEstado(true); };
-    ws.onmessage = (e) => onMensaje(JSON.parse(e.data));
+    ws.onmessage = (e) => {
+      let msg;
+      try {
+        msg = JSON.parse(e.data);
+      } catch (error) {
+        console.error("Llegó un mensaje que no se puede leer; lo ignoro.", error);
+        return;
+      }
+      onMensaje(msg);
+    };
     ws.onclose = () => {
       onEstado(false);
       setTimeout(abrir, espera);
