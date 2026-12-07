@@ -24,6 +24,9 @@ from .voz.pronunciacion import Pronunciador
 from .voz.tts import AlmacenAudio, EdgeTTS, MotorTTS, Voz
 
 
+# Los únicos nombres con los que se llega al servidor, que solo escucha en 127.0.0.1.
+ANFITRIONES = ("localhost", "127.0.0.1")
+
 # La página y sus archivos se revalidan en cada carga (con ETag, sin cambios responde 304):
 # si no, Chrome reutiliza por horas una versión vieja de los módulos tras actualizar el código.
 SIN_CACHE = {"Cache-Control": "no-cache"}
@@ -69,10 +72,12 @@ def crear_app(
     puerto: int | None = None,
 ) -> FastAPI:
     """Arma la app. `fabrica_proceso` crea el proceso de Claude Code de la clase por voz (por
-    defecto, `claude` con `datos/cache/mcp-voz.json`); `puerto` es el de `/mcp-voz` en ese
-    archivo (por defecto, `config.puerto`)."""
+    defecto, `claude` con `datos/cache/mcp-voz.json`); `puerto` es en el que escucha la app: el de
+    `/mcp-voz` en ese archivo y el de los orígenes permitidos (por defecto, `config.puerto`)."""
     hub = hub or PizarronHub()
     config = config or cargar_config()
+    puerto = puerto or config.puerto
+    origenes = [f"http://{anfitrion}:{puerto}" for anfitrion in ANFITRIONES]
     motor = motor_tts or EdgeTTS(config.voz, config.velocidad)
     pronunciador = Pronunciador.desde_archivo(config.datos / "pronunciaciones.json")
     voz = Voz(motor, pronunciador=pronunciador)
@@ -90,7 +95,7 @@ def crear_app(
     # El Claude Code de la clase por voz solo ve este servidor MCP, con el nombre `pizarron`.
     mcp_json = config.datos / "cache" / "mcp-voz.json"
     mcp_json.parent.mkdir(parents=True, exist_ok=True)
-    url_mcp_voz = f"http://localhost:{puerto or config.puerto}/mcp-voz"
+    url_mcp_voz = f"http://localhost:{puerto}/mcp-voz"
     mcp_json.write_text(
         json.dumps({"mcpServers": {"pizarron": {"type": "http", "url": url_mcp_voz}}}, indent=2),
         encoding="utf-8",
@@ -134,6 +139,13 @@ def crear_app(
 
     @app.websocket("/ws")
     async def ws(socket: WebSocket) -> None:
+        # El navegador deja que cualquier página abra un WebSocket a localhost, pero siempre manda
+        # su Origin. Sin Origin no es un navegador.
+        origen = socket.headers.get("origin")
+        if origen is not None and origen not in origenes:
+            registro.warning("Rechacé una conexión a /ws desde otra página: %r", origen)
+            await socket.close(code=1008)
+            return
         await socket.accept()
         await hub.conectar(socket)
         try:
