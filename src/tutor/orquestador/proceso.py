@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import json
 import os
 import queue
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -20,6 +22,44 @@ ESPERA_INIT_S = 60
 
 class ErrorProceso(Exception):
     """Error legible en español sobre el proceso de Claude Code."""
+
+
+# Carpetas temporales de configuración MCP que todavía no se borran.
+_mcp_pendientes: set[Path] = set()
+
+
+def escribir_mcp_config(url: str) -> Path:
+    """Escribe la configuración MCP de un lanzamiento de Claude Code y devuelve su ruta.
+
+    Ese archivo decide qué servidores (y por tanto qué comandos) arranca Claude Code. Por eso
+    va en una carpeta temporal privada y nueva cada vez, nunca en `datos/`, donde el tutor
+    puede escribir. La borra `ProcesoClaude.cerrar()` o, si no, la salida del servidor.
+    """
+    contenido = {"mcpServers": {"pizarron": {"type": "http", "url": url}}}
+    try:
+        carpeta = Path(tempfile.mkdtemp(prefix="tutor-mcp-")).resolve()
+        _mcp_pendientes.add(carpeta)
+        ruta = carpeta / "mcp.json"
+        ruta.write_text(json.dumps(contenido, indent=2), encoding="utf-8")
+    except OSError as e:
+        raise ErrorProceso(
+            f"No pude preparar la conexión de Claude Code con el pizarrón en la carpeta temporal: {e}"
+        ) from e
+    return ruta
+
+
+def _borrar_mcp_config(ruta: Path | None) -> None:
+    """Borra la carpeta de `escribir_mcp_config`; cualquier otra ruta se deja como está."""
+    if ruta is not None and ruta.parent in _mcp_pendientes:
+        shutil.rmtree(ruta.parent, ignore_errors=True)
+        if not ruta.parent.exists():  # si no se pudo, se reintenta al salir
+            _mcp_pendientes.discard(ruta.parent)
+
+
+@atexit.register
+def _borrar_pendientes() -> None:
+    while _mcp_pendientes:
+        shutil.rmtree(_mcp_pendientes.pop(), ignore_errors=True)
 
 
 def comando_claude(config: Config, mcp_config: Path) -> list[str]:
@@ -54,9 +94,11 @@ def entorno_sin_api_key() -> dict[str, str]:
 
 
 class ProcesoClaude:
-    def __init__(self, comando: list[str], cwd: Path):
+    def __init__(self, comando: list[str], cwd: Path, *, mcp_config: Path | None = None):
+        """`mcp_config`: el archivo de `escribir_mcp_config`, que se borra al cerrar."""
         self._comando = comando
         self._cwd = Path(cwd)
+        self._mcp_config = mcp_config
         self._proc: subprocess.Popen | None = None
         self._salida: queue.Queue[str | None] = queue.Queue()
         self._hilos: list[threading.Thread] = []
@@ -124,6 +166,7 @@ class ProcesoClaude:
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
             )
         except OSError as e:
+            _borrar_mcp_config(self._mcp_config)
             raise ErrorProceso(
                 "No encontré Claude Code. Instálalo e inicia sesión con tu suscripción "
                 f"(comando: {self._comando[0]})."
@@ -212,6 +255,7 @@ class ProcesoClaude:
     def _cerrar_sync(self) -> None:
         proc = self._proc
         if proc is None:
+            _borrar_mcp_config(self._mcp_config)
             return
         self._salida.put(None)
         self._matar()
@@ -224,6 +268,7 @@ class ProcesoClaude:
                 except (ValueError, OSError):
                     pass
         self._hilos.clear()
+        _borrar_mcp_config(self._mcp_config)
 
     async def cerrar(self) -> None:
         await asyncio.to_thread(self._cerrar_sync)

@@ -8,8 +8,15 @@ from pathlib import Path
 import pytest
 
 from tutor.config import Config
+from tutor.orquestador import proceso as modulo_proceso
 from tutor.orquestador.eventos import FinTurno, HerramientaInicio, HerramientaResultado, TextoDelta
-from tutor.orquestador.proceso import ErrorProceso, ProcesoClaude, comando_claude, entorno_sin_api_key
+from tutor.orquestador.proceso import (
+    ErrorProceso,
+    ProcesoClaude,
+    comando_claude,
+    entorno_sin_api_key,
+    escribir_mcp_config,
+)
 
 FALSO = str(Path(__file__).resolve().parents[1] / "falsos" / "claude_falso.py")
 
@@ -218,3 +225,62 @@ async def test_utf8_en_ambos_sentidos(abrir):
     assert "".join(e.texto for e in evs if isinstance(e, TextoDelta)) == (
         "¿Qué es la desviación estándar? Sí, más ñandú."
     )
+
+
+URL_MCP = "http://localhost:9123/mcp-voz"
+
+
+@pytest.fixture
+def temporales(tmp_path, monkeypatch):
+    """La carpeta temporal del sistema, aislada para contar lo que queda en ella."""
+    carpeta = tmp_path / "temporales"
+    carpeta.mkdir()
+    monkeypatch.setattr(modulo_proceso.tempfile, "tempdir", str(carpeta))
+    return carpeta
+
+
+def test_mcp_config_va_en_una_carpeta_temporal_nueva_por_lanzamiento(temporales):
+    uno, otro = escribir_mcp_config(URL_MCP), escribir_mcp_config(URL_MCP)
+    assert uno != otro and uno.parent != otro.parent
+    for ruta in (uno, otro):
+        assert ruta.is_absolute() and ruta.parent.parent == temporales
+        assert json.loads(ruta.read_text(encoding="utf-8")) == {
+            "mcpServers": {"pizarron": {"type": "http", "url": URL_MCP}}
+        }
+
+
+async def test_cerrar_borra_la_mcp_config(temporales, tmp_path):
+    p = ProcesoClaude(falso([]), tmp_path / "sesion", mcp_config=escribir_mcp_config(URL_MCP))
+    await p.iniciar()
+    assert list(temporales.iterdir())
+    await p.cerrar()
+    assert not list(temporales.iterdir())
+
+
+async def test_si_no_arranca_tambien_borra_la_mcp_config(temporales, tmp_path):
+    p = ProcesoClaude(["no-existe-claude-xyz"], tmp_path / "sesion", mcp_config=escribir_mcp_config(URL_MCP))
+    with pytest.raises(ErrorProceso):
+        await p.iniciar()
+    assert not list(temporales.iterdir())
+
+
+async def test_cerrar_no_borra_un_archivo_que_no_creo(tmp_path):
+    ajeno = tmp_path / "ajena" / "mcp.json"
+    ajeno.parent.mkdir()
+    ajeno.write_text("{}", encoding="utf-8")
+    p = ProcesoClaude(falso([]), tmp_path / "sesion", mcp_config=ajeno)
+    await p.iniciar()
+    await p.cerrar()
+    assert ajeno.exists()
+
+
+def test_al_salir_del_servidor_se_borran_las_mcp_config_pendientes(temporales):
+    escribir_mcp_config(URL_MCP)
+    modulo_proceso._borrar_pendientes()
+    assert not list(temporales.iterdir())
+
+
+def test_mcp_config_que_no_se_puede_escribir_da_error_legible(tmp_path, monkeypatch):
+    monkeypatch.setattr(modulo_proceso.tempfile, "tempdir", str(tmp_path / "no-existe"))
+    with pytest.raises(ErrorProceso, match="carpeta temporal"):
+        escribir_mcp_config(URL_MCP)
