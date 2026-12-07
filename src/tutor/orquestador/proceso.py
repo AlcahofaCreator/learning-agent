@@ -66,6 +66,26 @@ def _borrar_pendientes() -> None:
         shutil.rmtree(_mcp_pendientes.pop(), ignore_errors=True)
 
 
+def buscar_claude() -> str:
+    """Ruta absoluta del Claude Code instalado.
+
+    Se revisa el PATH carpeta por carpeta, sin las relativas ni la actual: en Windows,
+    `shutil.which("claude")` empieza por la carpeta actual y lanzaría un `claude` ajeno.
+    """
+    actual = Path.cwd().resolve()
+    for carpeta in os.environ.get("PATH", "").split(os.pathsep):
+        carpeta = carpeta.strip('"')
+        if not os.path.isabs(carpeta) or Path(carpeta).resolve() == actual:
+            continue
+        if exe := shutil.which(os.path.join(carpeta, "claude")):
+            return exe
+    raise ErrorProceso(
+        "No encontré Claude Code. Instálalo como explica https://code.claude.com/docs/es/setup, "
+        "ejecuta `claude` en una terminal para iniciar sesión con tu suscripción y vuelve a "
+        "arrancar el tutor desde una terminal nueva."
+    )
+
+
 def patron_de_permiso(ruta: PurePath) -> str:
     """La ruta absoluta como la esperan las reglas de permisos: `//c/Users/…` o `//home/…`.
 
@@ -97,10 +117,9 @@ def ajustes_de_permisos(datos: Path) -> dict:
 def comando_claude(config: Config, mcp_config: Path) -> list[str]:
     if config.comando_claude:
         return list(config.comando_claude)
-    exe = shutil.which("claude") or "claude"
     datos = Path(os.path.abspath(config.datos))  # Claude Code corre en otra carpeta
     comando = [
-        exe, "-p",
+        buscar_claude(), "-p",
         "--input-format", "stream-json",
         "--output-format", "stream-json",
         "--verbose",
@@ -309,10 +328,11 @@ class ProcesoClaude:
         if proc is None or proc.poll() is not None:
             return
         if sys.platform == "win32":  # mata también a los nietos (servidor MCP, node)
+            taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
             try:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                subprocess.run([str(taskkill), "/T", "/F", "/PID", str(proc.pid)],
                                capture_output=True, check=False, timeout=10)
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, OSError):
                 proc.kill()
         else:
             proc.terminate()

@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -20,6 +22,23 @@ from tutor.orquestador.proceso import (
 )
 
 FALSO = str(Path(__file__).resolve().parents[1] / "falsos" / "claude_falso.py")
+
+
+def instalar_claude(carpeta):
+    """Un archivo ejecutable con el nombre de Claude Code; no se llega a lanzar."""
+    carpeta.mkdir(parents=True, exist_ok=True)
+    exe = carpeta / ("claude.EXE" if sys.platform == "win32" else "claude")
+    exe.write_bytes(b"")
+    exe.chmod(0o755)
+    return exe
+
+
+@pytest.fixture(autouse=True)
+def claude_instalado(tmp_path, monkeypatch):
+    """Las pruebas no dependen de que Claude Code esté instalado en la computadora."""
+    exe = instalar_claude(tmp_path / "instalado")
+    monkeypatch.setenv("PATH", str(exe.parent), prepend=os.pathsep)
+    return exe
 
 
 def falso(guion, *extra):
@@ -360,3 +379,51 @@ def test_el_entorno_no_desvia_a_claude_de_la_suscripcion(monkeypatch):
     env = entorno_sin_api_key()
     assert [n for n in desvian if n in env] == []
     assert [n for n in necesarias if env.get(n) != "x"] == []
+
+
+def test_claude_se_lanza_por_su_ruta_absoluta(claude_instalado):
+    assert Path(comando_claude(Config(), Path("m.json"))[0]) == claude_instalado
+
+
+@pytest.mark.parametrize("entrada", [None, "", ".", "absoluta", "relativa"])
+def test_no_toma_un_claude_de_la_carpeta_actual(entrada, tmp_path, monkeypatch, claude_instalado):
+    """Windows busca primero en la carpeta actual, y el PATH puede traerla de varias formas."""
+    actual = tmp_path / "actual"
+    instalar_claude(actual)
+    instalar_claude(actual / "bin")
+    monkeypatch.chdir(actual)
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    primero = {"absoluta": str(actual), "relativa": "bin"}.get(entrada, entrada)
+    rutas = [str(claude_instalado.parent)] if primero is None else [primero, str(claude_instalado.parent)]
+    monkeypatch.setenv("PATH", os.pathsep.join(rutas))
+    assert Path(comando_claude(Config(), Path("m.json"))[0]) == claude_instalado
+
+
+def test_sin_claude_instalado_dice_como_instalarlo(tmp_path, monkeypatch):
+    instalar_claude(tmp_path / "actual")
+    monkeypatch.chdir(tmp_path / "actual")
+    monkeypatch.setenv("PATH", str(tmp_path / "vacia"))
+    with pytest.raises(ErrorProceso, match="No encontré Claude Code") as e:
+        comando_claude(Config(), Path("m.json"))
+    assert "https://code.claude.com/docs/es/setup" in str(e.value)
+    # el Claude falso de las pruebas no necesita uno instalado
+    assert comando_claude(Config(comando_claude=["py", "falso.py"]), Path("m.json")) == ["py", "falso.py"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="taskkill solo existe en Windows")
+async def test_taskkill_se_llama_por_su_ruta_completa(abrir, monkeypatch):
+    p = await abrir(falso([]))
+    await p.iniciar()
+    llamadas = []
+    run = subprocess.run
+
+    def espiar(comando, **kw):
+        llamadas.append(comando)
+        return run(comando, **kw)
+
+    monkeypatch.setattr(modulo_proceso.subprocess, "run", espiar)
+    await p.cerrar()
+    assert not p.vivo
+    exe = Path(llamadas[0][0])
+    assert exe.is_absolute() and exe.is_file()
+    assert [x.lower() for x in exe.parts[-2:]] == ["system32", "taskkill.exe"]
