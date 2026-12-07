@@ -124,6 +124,8 @@ class PizarronHub:
         elif datos["id"] in self._elementos:
             # Reemplazar sin posición nueva conserva la que ya tenía.
             datos["posicion"] = self._elementos[datos["id"]].get("posicion")
+        if datos["grupo"] is None and datos["id"] in self._elementos:
+            datos["grupo"] = self._elementos[datos["id"]].get("grupo")  # igual con el grupo
         # Reemplazar conserva el orden de inserción.
         self._elementos[datos["id"]] = datos
         return await self._emitir({"tipo": "elemento", "elemento": datos}, difundir)

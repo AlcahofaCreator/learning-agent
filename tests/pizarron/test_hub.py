@@ -179,3 +179,21 @@ async def test_referencia_hacia_adelante_sin_ciclo_se_permite():
     await hub.poner(_f("b"))
     await hub.poner(_f("a", posicion=Posicion(relativo_a="b", lado="derecha")))
     assert hub.snapshot()["elementos"][0]["posicion"]["relativo_a"] == "b"
+
+
+async def test_reemplazo_sin_grupo_lo_conserva_y_con_otro_lo_cambia():
+    hub = PizarronHub()
+    msg = await hub.poner(ElementoFormula(id="a", latex="x", grupo="g1"))
+    assert msg["elemento"]["grupo"] == "g1"
+    msg = await hub.poner(ElementoFormula(id="a", latex="y"))
+    assert msg["elemento"]["grupo"] == "g1" and msg["elemento"]["latex"] == "y"
+    await hub.poner(ElementoFormula(id="a", latex="y", grupo="g2"))
+    assert hub.snapshot()["elementos"][0]["grupo"] == "g2"
+
+
+async def test_borrar_saca_del_grupo_aunque_se_reuse_el_id():
+    hub = PizarronHub()
+    await hub.poner(ElementoFormula(id="a", latex="x", grupo="g"))
+    await hub.borrar("a")
+    await hub.poner(ElementoFormula(id="a", latex="x"))
+    assert hub.snapshot()["elementos"][0]["grupo"] is None

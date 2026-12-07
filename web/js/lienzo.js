@@ -16,10 +16,55 @@
 export const SEPARACION = 28; // px entre tarjetas; igual a la cuadrícula del fondo
 const EPS = 0.5;
 
+// Rectángulo que contiene a todos los de la lista.
+function unir(rects) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rects) {
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+    x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 // Acomodo determinista. `elementos`: lista ordenada (orden del snapshot) de
-// {id, w, h, posicion} con posicion = {relativo_a, lado: "derecha" | "abajo"} | null.
+// {id, w, h, posicion, grupo} con posicion = {relativo_a, lado: "derecha" | "abajo"} | null.
 // Devuelve {id: {x, y, w, h}} en coordenadas del mundo (px a escala 1).
+//
+// Cada grupo es un bloque: sus tarjetas se acomodan entre sí y luego el bloque se coloca
+// como si fuera una sola, en el lugar de la primera. Así nada ajeno queda en medio.
 export function acomodar(elementos, altoUtil, separacion = SEPARACION) {
+  const bloques = new Map(); // clave -> tarjetas; una sin grupo es un bloque de una
+  const claveDe = new Map(); // id -> clave de su bloque
+  for (const e of elementos) {
+    if (!e || e.id == null || claveDe.has(e.id)) continue;
+    const clave = e.grupo ? `grupo ${e.grupo}` : `tarjeta ${e.id}`;
+    claveDe.set(e.id, clave);
+    if (!bloques.has(clave)) bloques.set(clave, []);
+    bloques.get(clave).push(e);
+  }
+  const adentro = new Map(); // clave -> {id: rect dentro del bloque}
+  const items = [];
+  for (const [clave, tarjetas] of bloques) {
+    // Las posiciones hacia fuera del grupo no existen aquí: cuentan como sin posición.
+    const pos = colocarEnOrden(tarjetas, altoUtil, separacion);
+    adentro.set(clave, pos);
+    const { w, h } = unir(Object.values(pos));
+    // Hacia fuera manda la posición de la primera, respecto al bloque entero del referido.
+    const p = tarjetas[0].posicion;
+    const ref = p ? claveDe.get(p.relativo_a) : null;
+    items.push({ id: clave, w, h, posicion: ref && ref !== clave ? { relativo_a: ref, lado: p.lado } : null });
+  }
+  const afuera = colocarEnOrden(items, altoUtil, separacion);
+  const final = {};
+  for (const [id, clave] of claveDe) {
+    const r = adentro.get(clave)[id];
+    final[id] = { ...r, x: afuera[clave].x + r.x, y: afuera[clave].y + r.y };
+  }
+  return final;
+}
+
+// En columnas, de arriba abajo; los que tienen posición, junto a su referencia.
+function colocarEnOrden(elementos, altoUtil, separacion) {
   const sep = separacion;
   const porId = new Map();
   for (const e of elementos) if (e && e.id != null && !porId.has(e.id)) porId.set(e.id, e);
@@ -125,6 +170,7 @@ export class Lienzo {
     this.botonVolver = volver;
     this.nivel = nivel;
     this.rects = new Map();
+    this.grupos = new Map(); // id -> grupo, de las tarjetas que tienen uno
     this.observados = new Set();
     this.altoUtil = 0;
     this.siguiendo = true;
@@ -192,9 +238,11 @@ export class Lienzo {
       w: t.offsetWidth,
       h: t.offsetHeight,
       posicion: t.dataset.relativoA ? { relativo_a: t.dataset.relativoA, lado: t.dataset.lado } : null,
+      grupo: t.dataset.grupo || null,
     }));
     const pos = acomodar(items, this._medirAlto(), SEPARACION);
     this.rects = new Map();
+    this.grupos = new Map(items.filter((i) => i.grupo).map((i) => [i.id, i.grupo]));
     const nuevas = [];
     for (const t of tarjetas) {
       const r = pos[t.dataset.id];
@@ -216,7 +264,7 @@ export class Lienzo {
     for (const t of tarjetas) if (!this.observados.has(t)) { this.obs.observe(t); this.observados.add(t); }
     // Si lo enfocado cambió de tamaño o de lugar (Plotly que termina, fuentes), se vuelve a centrar.
     if (this.siguiendo && this.enfocado) {
-      const r = this.rects.get(this.enfocado.id);
+      const r = this._rectDe(this.enfocado.id);
       if (r && claveRect(r) !== this.enfocado.clave) this._centrar(this.enfocado.id, true);
     }
   }
@@ -242,6 +290,7 @@ export class Lienzo {
     this.raf = 0;
     this.pedido++;
     this.rects = new Map();
+    this.grupos = new Map();
     for (const t of this.observados) this.obs.unobserve(t);
     this.observados.clear();
     this.ultimo = null;
@@ -263,12 +312,7 @@ export class Lienzo {
   verTodo() {
     this._pausar();
     if (!this.rects.size) { this._animar(this._origen()); return; }
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const r of this.rects.values()) {
-      x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
-      x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
-    }
-    this._animar(this._encuadre({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
+    this._animar(this._encuadre(unir(this.rects.values())));
   }
 
   _seguir(si) {
@@ -323,9 +367,16 @@ export class Lienzo {
     return { s, x: cx - (r.x + r.w / 2) * s, y: cy - (r.y + r.h / 2) * s };
   }
 
+  // Lo que se encuadra al enfocar `id`: su grupo completo o, si no tiene, la tarjeta sola.
+  _rectDe(id) {
+    const grupo = this.grupos.get(id);
+    if (!grupo || !this.rects.has(id)) return this.rects.get(id);
+    return unir([...this.rects].filter(([otro]) => this.grupos.get(otro) === grupo).map(([, r]) => r));
+  }
+
   _centrar(id, animado) {
     if (this.presionados.size) { this.pendiente = id; return; } // no mover bajo el puntero
-    const r = this.rects.get(id);
+    const r = this._rectDe(id);
     if (!r) return;
     this.enfocado = { id, clave: claveRect(r) };
     const destino = this._encuadre(r);

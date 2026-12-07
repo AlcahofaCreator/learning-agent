@@ -102,6 +102,7 @@ function crearTarjeta(el) {
     t.dataset.relativoA = el.posicion.relativo_a;
     t.dataset.lado = el.posicion.lado;
   }
+  if (el.grupo) t.dataset.grupo = el.grupo;
   if (el.titulo) {
     const h = document.createElement("h3");
     h.textContent = el.titulo;

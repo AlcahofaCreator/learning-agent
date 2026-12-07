@@ -107,3 +107,25 @@ async def test_cadenas_vacias_cuentan_como_no_dadas():
     mcp = crear_mcp(hub)
     es_error, _ = await _llamar(mcp, "formula", {"id": "f", "latex": "y", "junto_a": "", "debajo_de": ""})
     assert not es_error and hub.snapshot()["elementos"][0]["posicion"] is None
+
+
+async def test_las_seis_herramientas_de_dibujo_aceptan_grupo():
+    hub = PizarronHub()
+    mcp = crear_mcp(hub)
+    for nombre, args in [
+        ("formula", {"latex": "x"}),
+        ("pasos", {"lineas": ["x"]}),
+        ("grafica_2d", {"funciones": [{"expr": "x"}], "dominio": [0, 1]}),
+        ("histograma", {"datos": [1, 2, 2, 3]}),
+        ("superficie", {"z": "x*y", "rango_x": [0, 1], "rango_y": [0, 1]}),
+        ("campo_vectorial", {"F": ["-y", "x"], "rango": [-1, 1]}),
+    ]:
+        es_error, texto = await _llamar(mcp, nombre, {"id": nombre, "grupo": "idea", **args})
+        assert not es_error, texto
+    assert [e["grupo"] for e in hub.snapshot()["elementos"]] == ["idea"] * 6
+
+
+async def test_grupo_vacio_cuenta_como_sin_grupo():
+    hub = PizarronHub()
+    await _llamar(crear_mcp(hub), "formula", {"id": "f", "latex": "y", "grupo": ""})
+    assert hub.snapshot()["elementos"][0]["grupo"] is None

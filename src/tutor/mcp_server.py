@@ -93,33 +93,36 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
     @mcp.tool()
     @_legible
     async def formula(id: str, latex: str, titulo: str | None = None, junto_a: str | None = None,
-                      debajo_de: str | None = None) -> str:
+                      debajo_de: str | None = None, grupo: str | None = None) -> str:
         """Escribe una fórmula en LaTeX. Reusar un id reemplaza la fórmula en su lugar.
 
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
+        grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
         pos = _posicion(junto_a, debajo_de)
-        await hub.poner(ElementoFormula(id=id, latex=latex, titulo=titulo, posicion=pos))
+        await hub.poner(ElementoFormula(id=id, latex=latex, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: fórmula «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
     async def pasos(id: str, lineas: list[str], titulo: str | None = None, junto_a: str | None = None,
-                    debajo_de: str | None = None) -> str:
+                    debajo_de: str | None = None, grupo: str | None = None) -> str:
         """Desarrollo paso a paso: cada línea es LaTeX y aparece una por una.
 
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
+        grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
         if not lineas:
             raise ValueError("El desarrollo necesita al menos una línea.")
-        await hub.poner(ElementoPasos(id=id, lineas=lineas, titulo=titulo, posicion=_posicion(junto_a, debajo_de)))
+        pos = _posicion(junto_a, debajo_de)
+        await hub.poner(ElementoPasos(id=id, lineas=lineas, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: desarrollo «{id}» con {len(lineas)} pasos."
 
     @mcp.tool()
     @_legible
     async def grafica_2d(id: str, funciones: list[dict], dominio: list[float], sombrear: dict | None = None,
                          puntos: list[dict] | None = None, titulo: str | None = None, junto_a: str | None = None,
-                         debajo_de: str | None = None) -> str:
+                         debajo_de: str | None = None, grupo: str | None = None) -> str:
         """Gráfica de funciones de x.
 
         funciones: [{"expr": "exp(-x^2/2)/sqrt(2pi)", "etiqueta": "N(0,1)"}]; dominio: [a, b].
@@ -127,17 +130,18 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         puntos: [{"x": 0, "y": 0.4, "etiqueta": "máximo"}].
 
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
+        grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_2d, funciones, dominio, sombrear, puntos)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: gráfica «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
     async def histograma(id: str, datos: list[float] | None = None, distribucion: dict | None = None,
                          titulo: str | None = None, junto_a: str | None = None,
-                         debajo_de: str | None = None) -> str:
+                         debajo_de: str | None = None, grupo: str | None = None) -> str:
         """Histograma de datos, o barras/curva de una distribución.
 
         Indica datos=[...] O distribucion={"nombre": "binomial", "params": {"n": 10, "p": 0.5}}.
@@ -145,39 +149,42 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         exponencial(lam), uniforme(a,b), t(gl), chi2(gl), f(gl1,gl2).
 
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
+        grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_histograma, datos, distribucion)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: histograma «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
     async def superficie(id: str, z: str, rango_x: list[float], rango_y: list[float], modo: str = "superficie",
                          titulo: str | None = None, junto_a: str | None = None,
-                         debajo_de: str | None = None) -> str:
+                         debajo_de: str | None = None, grupo: str | None = None) -> str:
         """Superficie z = f(x, y) en 3D, sus curvas de nivel, o ambas.
 
         modo: "superficie" | "contorno" | "ambos". Ejemplo: z="x^2 - y^2", rango_x=[-2, 2].
 
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
+        grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_superficie, z, rango_x, rango_y, modo)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: superficie «{id}» en el pizarrón."
 
     @mcp.tool()
     @_legible
     async def campo_vectorial(id: str, F: list[str], rango: list[float], titulo: str | None = None,
-                             junto_a: str | None = None, debajo_de: str | None = None) -> str:
+                             junto_a: str | None = None, debajo_de: str | None = None, grupo: str | None = None) -> str:
         """Campo vectorial en el plano F(x, y) = [P, Q], p. ej. F=["-y", "x"], rango=[-2, 2].
 
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
+        grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_campo, F, rango)
-        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos))
+        await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: campo vectorial «{id}» en el pizarrón."
 
     @mcp.tool()

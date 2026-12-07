@@ -30,6 +30,7 @@ class ElementoFormula(BaseModel):
     clase: Literal["formula"] = "formula"
     titulo: str | None = None
     posicion: Posicion | None = None
+    grupo: str | None = None  # las del mismo grupo quedan juntas y la cámara las encuadra todas
     latex: str
 
 
@@ -38,6 +39,7 @@ class ElementoPasos(BaseModel):
     clase: Literal["pasos"] = "pasos"
     titulo: str | None = None
     posicion: Posicion | None = None
+    grupo: str | None = None  # las del mismo grupo quedan juntas y la cámara las encuadra todas
     lineas: list[str]
 
 
@@ -46,6 +48,7 @@ class ElementoGrafica(BaseModel):
     clase: Literal["grafica"] = "grafica"
     titulo: str | None = None
     posicion: Posicion | None = None
+    grupo: str | None = None  # las del mismo grupo quedan juntas y la cámara las encuadra todas
     figura: dict
 
 

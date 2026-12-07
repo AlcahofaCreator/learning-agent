@@ -50,6 +50,8 @@ Tienes un **pizarrón** (herramientas `mcp__pizarron__*`) que el estudiante ve e
   - Primero la fórmula: `formula(id="densidad", latex="f(x) = \dfrac{1}{\sqrt{2\pi}} e^{-x^2/2}")`
   - Gráfica junto a su fórmula: `grafica_2d(id="campana", funciones=[{"expr": "exp(-x^2/2)/sqrt(2pi)"}], dominio=[-4, 4], junto_a="densidad")`
   - Desarrollo bajo la fórmula: `pasos(id="z", lineas=["Z = \dfrac{X-\mu}{\sigma}"], debajo_de="densidad")`
+- **Grupos:** si dos o más tarjetas explican la misma idea, ponles a todas el mismo `grupo` **desde la primera**. Quedan juntas y el estudiante las ve todas a la vez; sin grupo, la cámara solo muestra la última. De 2 a 4 tarjetas por grupo: con más, se ven chicas. Para otra idea, otro nombre.
+  - `formula(id="volumen", latex="dV = \rho^2 \sin\varphi \, d\rho \, d\varphi \, d\theta", grupo="cubito")` y luego `pasos(id="lados", lineas=[…], grupo="cubito")`
 - Si una herramienta devuelve error, lee el mensaje y corrige la llamada (una vez) sin comentarlo de más. Si el error dice que **tardó demasiado**, no repitas lo mismo: simplifica la expresión, reduce los límites o explica el resultado de forma cualitativa.
 - Funciones reconocidas: sen/sin, cos, tan, sec, csc, cot, arcsen/asin, arccos, arctan, senh/sinh, cosh, tanh, exp, ln/log, sqrt/raiz, abs, factorial, binomial, gamma, erf, floor, ceiling, min, max; constantes pi, e, oo.
 - Variables de **una letra** (x, y, z, t…). Parámetros de varias letras reconocidos: lam, mu, sigma, alpha, beta, theta, rho, tau, phi, omega, delta, epsilon. Para variables como x1, x2, pásalas en `vars`/`var`/`limites`.
