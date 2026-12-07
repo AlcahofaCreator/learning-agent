@@ -4,7 +4,7 @@ Un tutor personal con el que platicas **por voz** y que te explica con apoyo de 
 
 ![El pizarrón con una fórmula, un desarrollo, una campana sombreada y una superficie 3D](web/captura.png)
 
-Por ahora da clases de **Probabilidad y Estadística** y de **Cálculo de varias variables**, en español de México. Corre en tu computadora y usa tu propio [Claude Code](https://code.claude.com).
+Por ahora es solo para temas de **matemáticas**, en español de México. Corre en tu computadora y usa tu propio [Claude Code](https://code.claude.com).
 
 ## Qué necesitas
 
