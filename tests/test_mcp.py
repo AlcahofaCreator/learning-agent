@@ -129,3 +129,63 @@ async def test_grupo_vacio_cuenta_como_sin_grupo():
     hub = PizarronHub()
     await _llamar(crear_mcp(hub), "formula", {"id": "f", "latex": "y", "grupo": ""})
     assert hub.snapshot()["elementos"][0]["grupo"] is None
+
+
+# --- topes de cantidad y de largo ---------------------------------------------
+G2D = {"id": "g", "funciones": [{"expr": "x"}], "dominio": [0, 1]}
+
+
+@pytest.mark.parametrize("nombre,args,mensaje", [
+    ("formula", {"id": "f", "latex": "x" * 5001}, "5000"),
+    ("formula", {"id": "f" * 101, "latex": "x"}, "100"),
+    ("formula", {"id": "f", "latex": "x", "titulo": "t" * 301}, "300"),
+    ("formula", {"id": "f", "latex": "x", "grupo": "g" * 101}, "100"),
+    ("formula", {"id": "f", "latex": "x", "junto_a": "g" * 101}, "100"),
+    ("pasos", {"id": "p", "lineas": ["x"] * 51}, "50 líneas"),
+    ("pasos", {"id": "p", "lineas": ["x", "x" * 5001]}, "5000"),
+    ("grafica_2d", {**G2D, "funciones": [{"expr": "x"}] * 11}, "10 funciones"),
+    ("grafica_2d", {**G2D, "puntos": [{"x": 0, "y": 0}] * 201}, "200 puntos"),
+    ("grafica_2d", {**G2D, "funciones": [{"expr": "x", "etiqueta": "e" * 201}]}, "200 caracteres"),
+    ("grafica_2d", {**G2D, "puntos": [{"x": 0, "y": 0, "etiqueta": "e" * 201}]}, "200 caracteres"),
+    ("histograma", {"id": "h", "datos": [1.0] * 10_001}, "10000 datos"),
+    ("superficie", {"id": "s", "z": "x", "rango_x": [0, 1], "rango_y": [0, 1], "titulo": "t" * 301}, "300"),
+    ("campo_vectorial", {"id": "c", "F": ["x", "y"], "rango": [0, 1], "titulo": "t" * 301}, "300"),
+    ("plan_mostrar", {"titulo": "t" * 301, "secciones": []}, "300"),
+    ("plan_mostrar", {"titulo": "t", "secciones": [{"id": "s", "titulo": "t"}] * 51}, "50 secciones"),
+    ("plan_mostrar", {"titulo": "t", "secciones": [{"id": "s", "titulo": "t", "objetivo": "o" * 1001}]}, "1000"),
+])
+async def test_dibujos_con_tope_no_dibujan(nombre, args, mensaje):
+    hub = PizarronHub()
+    es_error, texto = await _llamar(crear_mcp(hub), nombre, args)
+    assert es_error and "máximo" in texto and mensaje in texto
+    assert hub.snapshot()["elementos"] == [] and hub.snapshot()["plan"] is None
+
+
+@pytest.mark.parametrize("nombre,args,mensaje", [
+    ("derivar", {"expr": "x", "var": "x", "orden": 21}, "orden 20"),
+    ("gradiente", {"expr": "x", "vars": ["x"] * 7}, "6 variables"),
+    ("hessiana", {"expr": "x", "vars": ["x"] * 7}, "6 variables"),
+    ("puntos_criticos", {"expr": "x", "vars": ["x"] * 7}, "6 variables"),
+    ("integrar", {"expr": "x", "limites": [{"var": "x"}] * 5}, "4 límites"),
+    ("estadistica", {"datos": [1.0] * 10_001}, "10000 datos"),
+    ("distribucion", {"nombre": "binomial", "params": {"n": 1e300, "p": 0.5}, "operacion": "resumen"}, "1000000000"),
+    ("distribucion", {"nombre": "hipergeometrica", "params": {"N": 1e300, "K": 1, "n": 1}, "operacion": "resumen"},
+     "1000000000"),
+])
+async def test_calculos_con_tope(nombre, args, mensaje):
+    es_error, texto = await _llamar(crear_mcp(PizarronHub()), nombre, args)
+    assert es_error and "máximo" in texto and mensaje in texto
+
+
+async def test_en_el_tope_todavia_se_puede():
+    mcp = crear_mcp(PizarronHub())
+    for nombre, args in [
+        ("formula", {"id": "f" * 100, "latex": "x" * 5000, "titulo": "t" * 300}),
+        ("pasos", {"id": "p", "lineas": ["x"] * 50}),
+        ("grafica_2d", {**G2D, "funciones": [{"expr": "x", "etiqueta": "e" * 200}] * 10,
+                        "puntos": [{"x": 0, "y": 0}] * 200}),
+        ("histograma", {"id": "h", "datos": [1.0] * 10_000}),
+        ("derivar", {"expr": "exp(2x)", "var": "x", "orden": 20}),
+    ]:
+        es_error, texto = await _llamar(mcp, nombre, args)
+        assert not es_error, texto

@@ -7,6 +7,7 @@ y el formato de las expresiones.
 from __future__ import annotations
 
 import functools
+from collections.abc import Sized
 from typing import Any, Awaitable, Callable
 
 from mcp.server.mcpserver import MCPServer
@@ -32,6 +33,21 @@ INSTRUCCIONES = (
 )
 
 
+# Topes generosos para una clase; el largo de las expresiones lo revisa `parsear`.
+MAX_ID = 100
+MAX_TITULO = 300
+MAX_OBJETIVO = 1000
+MAX_LATEX = 5000
+MAX_SECCIONES = 50
+MAX_LINEAS = 50
+MAX_FUNCIONES = 10
+MAX_PUNTOS = 200
+MAX_DATOS = 10_000
+MAX_ORDEN = 20
+MAX_VARIABLES = 6
+MAX_LIMITES = 4
+
+
 def _legible(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """Convierte los errores previstos en ToolError para que el modelo lea el mensaje."""
 
@@ -50,6 +66,19 @@ def _legible(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]
             ) from e
 
     return envoltura
+
+
+def _tope(valor: Sized | None, maximo: int, que: str) -> None:
+    """Error si una lista o un texto pasa del máximo; `que` nombra lo que se cuenta."""
+    if valor is not None and len(valor) > maximo:
+        raise ValueError(f"El máximo es {maximo} {que} y llegaron {len(valor)}.")
+
+
+def _revisar_tarjeta(id: str, titulo: str | None, grupo: str | None, junto_a: str | None,
+                     debajo_de: str | None) -> None:
+    _tope(titulo, MAX_TITULO, "caracteres en el título")
+    for nombre in (id, grupo, junto_a, debajo_de):
+        _tope(nombre, MAX_ID, "caracteres en los id y en el grupo")
 
 
 def _posicion(junto_a: str | None, debajo_de: str | None) -> Posicion | None:
@@ -75,10 +104,16 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         secciones: lista de {"id": "s1", "titulo": "...", "objetivo": "qué se busca entender"}.
         Úsala al proponer el borrador y cada vez que el estudiante pida cambios.
         """
+        _tope(secciones, MAX_SECCIONES, "secciones")
         try:
             plan = Plan(titulo=titulo, secciones=[Seccion(**s) for s in secciones])
         except Exception as e:
             raise ValueError('Cada sección debe ser {"id": "...", "titulo": "...", "objetivo": "..."}.') from e
+        _tope(plan.titulo, MAX_TITULO, "caracteres en el título")
+        for s in plan.secciones:
+            _tope(s.id, MAX_ID, "caracteres en el id de una sección")
+            _tope(s.titulo, MAX_TITULO, "caracteres en el título de una sección")
+            _tope(s.objetivo, MAX_OBJETIVO, "caracteres en el objetivo de una sección")
         await hub.mostrar_plan(plan)
         return f"Listo: plan «{titulo}» con {len(plan.secciones)} secciones en el pizarrón."
 
@@ -99,7 +134,9 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
+        _revisar_tarjeta(id, titulo, grupo, junto_a, debajo_de)
         pos = _posicion(junto_a, debajo_de)
+        _tope(latex, MAX_LATEX, "caracteres de LaTeX")
         await hub.poner(ElementoFormula(id=id, latex=latex, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: fórmula «{id}» en el pizarrón."
 
@@ -114,6 +151,10 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         """
         if not lineas:
             raise ValueError("El desarrollo necesita al menos una línea.")
+        _tope(lineas, MAX_LINEAS, "líneas")
+        for linea in lineas:
+            _tope(linea, MAX_LATEX, "caracteres de LaTeX por línea")
+        _revisar_tarjeta(id, titulo, grupo, junto_a, debajo_de)
         pos = _posicion(junto_a, debajo_de)
         await hub.poner(ElementoPasos(id=id, lineas=lineas, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: desarrollo «{id}» con {len(lineas)} pasos."
@@ -132,7 +173,10 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
+        _revisar_tarjeta(id, titulo, grupo, junto_a, debajo_de)
         pos = _posicion(junto_a, debajo_de)
+        _tope(funciones, MAX_FUNCIONES, "funciones")
+        _tope(puntos, MAX_PUNTOS, "puntos")
         fig = await ejecutar_con_limite(figuras.figura_2d, funciones, dominio, sombrear, puntos)
         await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: gráfica «{id}» en el pizarrón."
@@ -151,7 +195,9 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
+        _revisar_tarjeta(id, titulo, grupo, junto_a, debajo_de)
         pos = _posicion(junto_a, debajo_de)
+        _tope(datos, MAX_DATOS, "datos")
         fig = await ejecutar_con_limite(figuras.figura_histograma, datos, distribucion)
         await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
         return f"Listo: histograma «{id}» en el pizarrón."
@@ -168,6 +214,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
+        _revisar_tarjeta(id, titulo, grupo, junto_a, debajo_de)
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_superficie, z, rango_x, rango_y, modo)
         await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
@@ -182,6 +229,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         junto_a / debajo_de: id de otro elemento ya puesto (gráfica junto a su fórmula, pasos debajo); omítelos y se acomoda solo.
         grupo: el mismo nombre en las tarjetas de una misma idea; quedan juntas y se ven todas a la vez.
         """
+        _revisar_tarjeta(id, titulo, grupo, junto_a, debajo_de)
         pos = _posicion(junto_a, debajo_de)
         fig = await ejecutar_con_limite(figuras.figura_campo, F, rango)
         await hub.poner(ElementoGrafica(id=id, figura=fig, titulo=titulo, posicion=pos, grupo=grupo or None))
@@ -219,18 +267,22 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
     @_legible
     async def derivar(expr: str, var: str, orden: int = 1) -> dict[str, Any]:
         """Derivada (parcial) de orden `orden` respecto a `var`."""
+        if orden > MAX_ORDEN:
+            raise ValueError(f"El máximo es una derivada de orden {MAX_ORDEN}.")
         return await ejecutar_con_limite(simbolico.derivar, expr, var, orden)
 
     @mcp.tool()
     @_legible
     async def gradiente(expr: str, vars: list[str]) -> dict[str, Any]:
         """Gradiente de f respecto a las variables dadas, p. ej. vars=["x", "y"]."""
+        _tope(vars, MAX_VARIABLES, "variables")
         return await ejecutar_con_limite(simbolico.gradiente, expr, vars)
 
     @mcp.tool()
     @_legible
     async def hessiana(expr: str, vars: list[str]) -> dict[str, Any]:
         """Matriz hessiana de f respecto a las variables dadas."""
+        _tope(vars, MAX_VARIABLES, "variables")
         return await ejecutar_con_limite(simbolico.hessiana, expr, vars)
 
     @mcp.tool()
@@ -242,12 +294,14 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
         Ejemplo doble: limites=[{"var":"y","a":"0","b":"x"}, {"var":"x","a":"0","b":"1"}].
         Si no hay forma cerrada y los límites son numéricos, devuelve una aproximación (metodo="numerico").
         """
+        _tope(limites, MAX_LIMITES, "límites")
         return await integrar_con_limite(expr, limites)
 
     @mcp.tool()
     @_legible
     async def puntos_criticos(expr: str, vars: list[str]) -> list[dict[str, Any]]:
         """Puntos críticos reales de f y su clasificación (mínimo, máximo, silla) con la hessiana."""
+        _tope(vars, MAX_VARIABLES, "variables")
         return await ejecutar_con_limite(simbolico.puntos_criticos, expr, vars)
 
     @mcp.tool()
@@ -273,6 +327,7 @@ def crear_mcp(hub: PizarronHub) -> MCPServer:
     @_legible
     async def estadistica(datos: list[float]) -> dict[str, Any]:
         """Estadística descriptiva: media, mediana, moda, varianzas (muestral n−1 y poblacional), cuartiles."""
+        _tope(datos, MAX_DATOS, "datos")
         return await ejecutar_con_limite(probabilidad.estadistica, datos)
 
     return mcp

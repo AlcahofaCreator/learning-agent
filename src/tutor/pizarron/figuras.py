@@ -13,6 +13,7 @@ from ..calculo.probabilidad import construir, finitos, soporte_discreto
 from .muestreo import muestrear_2d, muestrear_campo, muestrear_superficie, rango_y_robusto, validar_rango
 
 COLORES = ["#1f6feb", "#d1495b", "#2a9d8f", "#e9a03b", "#7b5ea7"]
+_MAX_ETIQUETA = 200
 
 
 def _layout(**extra) -> dict:
@@ -25,6 +26,14 @@ def _layout(**extra) -> dict:
     }
     base.update(extra)
     return base
+
+
+def _etiqueta(valor) -> str:
+    """Texto libre que se escribe dentro de la gráfica; vacío si no hay."""
+    texto = "" if valor is None else str(valor)
+    if len(texto) > _MAX_ETIQUETA:
+        raise ErrorCalculo(f"El máximo es {_MAX_ETIQUETA} caracteres por etiqueta y llegaron {len(texto)}.")
+    return texto
 
 
 def _figura(data: list[dict], layout: dict) -> dict:
@@ -50,7 +59,7 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
             raise ErrorCalculo('Cada función debe ser {"expr": "...", "etiqueta": "..."}.')
         m = muestrear_2d(fn["expr"], (a, b))
         data.append({"type": "scatter", "mode": "lines", "x": m["x"], "y": m["y"],
-                     "name": fn.get("etiqueta") or fn["expr"],
+                     "name": _etiqueta(fn.get("etiqueta")) or fn["expr"],
                      "line": {"color": COLORES[i % len(COLORES)], "width": 3}})
     if sombrear:
         try:
@@ -76,7 +85,7 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
         except (KeyError, TypeError, ValueError) as e:
             raise ErrorCalculo('Cada punto debe ser {"x": número, "y": número, "etiqueta": "..."}.') from e
         data.append({"type": "scatter", "mode": "markers+text", "x": xs, "y": ys,
-                     "text": [p.get("etiqueta", "") for p in puntos], "textposition": "top center",
+                     "text": [_etiqueta(p.get("etiqueta")) for p in puntos], "textposition": "top center",
                      "marker": {"size": 10, "color": "#7b8494"}, "name": "puntos"})
     layout = _layout(showlegend=len(funciones) > 1)
     todas_y = [v for traza in data[: len(funciones)] for v in traza["y"]]

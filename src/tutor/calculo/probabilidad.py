@@ -31,6 +31,8 @@ DISTRIBUCIONES: dict[str, tuple[tuple[str, ...], bool, Callable[..., Any]]] = {
     "f": (("gl1", "gl2"), False, lambda gl1, gl2: stats.f(gl1, gl2)),
 }
 
+_MAX_ENSAYOS = 1_000_000_000  # tamaño de una binomial o de la población de una hipergeométrica
+
 OPERACIONES = ("densidad", "acumulada", "cola", "intervalo", "cuantil", "resumen")
 
 
@@ -85,6 +87,8 @@ def construir(nombre: str, params: dict | None):
         valores = dict(zip(requeridos, finitos((params[k] for k in requeridos), f"Los parámetros de {nombre}")))
     except (TypeError, ValueError) as e:
         raise ErrorCalculo(f"Los parámetros de {nombre} deben ser números: {params}.") from e
+    if nombre in ("binomial", "hipergeometrica") and max(valores.values()) > _MAX_ENSAYOS:
+        raise ErrorCalculo(f"En la distribución {nombre} el máximo para cada parámetro es {_MAX_ENSAYOS}.")
     _validar_params(nombre, valores)
     return fabrica(**valores), discreta
 
