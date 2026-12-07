@@ -3,6 +3,7 @@
 
 import { temaActual } from "./tema.js";
 import { Lienzo } from "./lienzo.js";
+import { ajustarRenglones, dibujarRenglon } from "./renglones.js";
 
 const contenedor = () => document.getElementById("elementos");
 const RETRASO_PASO_MS = 600;
@@ -87,14 +88,11 @@ document.addEventListener("tema-cambiado", () => {
   });
 });
 
-function latex(nodo, tex) {
-  try {
-    katex.render(tex, nodo, { displayMode: true, throwOnError: false });
-  } catch {
-    nodo.textContent = tex;
-    nodo.classList.add("error-latex");
-  }
-}
+// Las letras de KaTeX se cargan la primera vez que se usan y cambian los anchos: se vuelve a
+// revisar qué renglones caben (el lienzo reacomoda solo si una tarjeta cambió de tamaño).
+document.fonts?.addEventListener("loadingdone", (e) => {
+  if (e.fontfaces.some((f) => f.family.includes("KaTeX"))) ajustarRenglones(contenedor());
+});
 
 function crearTarjeta(el) {
   const t = document.createElement("section");
@@ -114,7 +112,7 @@ function crearTarjeta(el) {
 
 function dibujarFormula(t, el) {
   const div = document.createElement("div");
-  latex(div, el.latex);
+  dibujarRenglon(div, el.latex);
   t.append(div);
 }
 
@@ -125,7 +123,7 @@ function dibujarPasos(t, el, animar) {
   t.append(ol);
   el.lineas.forEach((linea, i) => {
     const li = document.createElement("li");
-    latex(li, linea);
+    dibujarRenglon(li, linea);
     if (animar) {
       li.style.visibility = "hidden";
       setTimeout(() => {
@@ -181,6 +179,7 @@ function ponerElemento(el) {
     vieja.replaceWith(t);
   }
   else contenedor().append(t);
+  ajustarRenglones(t);
   lienzo.acomodar();
   lienzo.enfocar(el.id, listo);
 }
@@ -261,6 +260,7 @@ export function aplicar(msg) {
       soltarGraficas(contenedor());
       const hechos = msg.elementos.map((el) => renderizar(el, false));
       contenedor().replaceChildren(...hechos.map((h) => h.t));
+      ajustarRenglones(contenedor());
       lienzo.acomodar();
       const ultimo = msg.elementos.at(-1);
       if (ultimo) lienzo.enfocar(ultimo.id, Promise.all(hechos.map((h) => h.listo)), { instantaneo: true });

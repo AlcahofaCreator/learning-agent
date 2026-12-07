@@ -234,7 +234,7 @@ body {
 .mundo { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .tarjeta {
   position: absolute; left: 0; top: 0;
-  width: max-content; min-width: 220px; max-width: 720px;
+  width: max-content; min-width: 220px; max-width: 760px;
   background: var(--tarjeta);
   border: 1px solid var(--borde);
   border-radius: 14px;
@@ -251,7 +251,7 @@ body {
 .tarjeta .lienzo { cursor: auto; }
 .tarjeta h3 { font-family: var(--mano); font-size: 1.7rem; font-weight: 700; margin: 0 0 0.5rem; color: var(--tinta); }
 .tarjeta.resaltada { animation: resaltar 1.8s ease-out; }
-.formula .katex-display { font-size: 1.45em; margin: 0.6rem 0; overflow-x: auto; overflow-y: hidden; }
+.formula .katex-display, .formula .renglon-partido { font-size: 1.45em; margin: 0.6rem 0; }
 .pasos ol { margin: 0; padding-left: 1.6rem; }
 .pasos li { margin: 0.35rem 0; font-size: 1.15em; }
 .pasos li.aparece { animation: entrar 0.45s ease-out both; }
@@ -260,8 +260,13 @@ body {
 .error-latex { color: var(--error); font-family: monospace; }
 
 /* los pasos se leen de izquierda a derecha, junto a su número */
-.pasos .katex-display { margin: 0.2rem 0; text-align: left; overflow-x: auto; overflow-y: hidden; } /* un paso largo no se sale de su tarjeta */
+.pasos .katex-display, .pasos .renglon-partido { margin: 0.2rem 0; text-align: left; }
 .pasos .katex-display > .katex { text-align: left; }
+
+/* un renglón que no cabe se parte entre sus palabras, con la letra de KaTeX (renglones.js) */
+/* word-spacing: el espacio entre palabras mide lo mismo que dentro de un 	ext (0.3025em) */
+.renglon-partido { text-align: center; font-family: KaTeX_Main, serif; word-spacing: 0.0525em; }
+.renglon-partido .unidad { display: inline-block; white-space: nowrap; word-spacing: normal; padding: 0.14em 0; }
 
 @keyframes entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes resaltar {
