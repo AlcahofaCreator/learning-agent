@@ -23,3 +23,9 @@ test("lo que se carga de un CDN se verifica con integrity (las fuentes de Google
     assert.ok(e.includes('crossorigin="anonymous"'), `${url} sin crossorigin`);
   }
 });
+
+test("la caja de texto no deja escribir más de lo que el servidor lee (MAX_TEXTO en clase.py)", () => {
+  const clase = readFileSync(new URL("../../src/tutor/orquestador/clase.py", import.meta.url), "utf8");
+  const maximo = clase.match(/^MAX_TEXTO = (\d+)/m)[1];
+  assert.ok(etiquetas.find((e) => e.includes('id="caja-texto"')).includes(`maxlength="${maximo}"`));
+});
