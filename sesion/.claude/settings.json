@@ -1,14 +1,42 @@
 {
   "model": "sonnet",
   "enableAllProjectMcpServers": true,
+  "autoMemoryEnabled": false,
   "permissions": {
+    "defaultMode": "default",
     "additionalDirectories": ["../datos"],
-    "allow": [
-      "mcp__pizarron",
-      "Read(../datos/**)",
-      "Write(../datos/**)",
-      "Edit(../datos/**)"
-    ],
-    "deny": ["Bash", "PowerShell"]
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true,
+    "allow": ["mcp__pizarron"],
+    "deny": [
+      "Bash",
+      "PowerShell",
+      "Monitor",
+      "REPL",
+      "Workflow",
+      "WebFetch",
+      "WebSearch",
+      "Artifact",
+      "SendMessage",
+      "ListAgents",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "ScheduleWakeup",
+      "RemoteTrigger",
+      "EnterWorktree",
+      "ExitWorktree",
+      "Agent(general-purpose)",
+      "Agent(claude)",
+      "Agent(claude-code-guide)",
+      "Agent(Explore)",
+      "Agent(Plan)",
+      "Agent(statusline-setup)",
+      "Agent(web-fetch)",
+      "Agent(fork)",
+      "Edit(//**/CLAUDE.md)",
+      "Edit(//**/CLAUDE.local.md)",
+      "Edit(//**/AGENTS.md)"
+    ]
   }
 }
