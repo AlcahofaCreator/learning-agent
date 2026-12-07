@@ -138,7 +138,7 @@ uv run tutor
 
 Cada mensaje que mandes avanza un turno del guion. Para volver al Claude real, abre otra terminal.
 
-## Lo que falta
+## Futuras features
 
 - Subir material desde la página.
 - Pausar una clase y retomarla después.
