@@ -80,3 +80,13 @@ def test_integrar_valida_la_variable_antes_de_usarla(var):
 def test_la_variable_e_se_distingue_de_la_constante():
     assert derivar("e^2", "e")["resultado"] == "2*e"
     assert derivar("e^x", "x")["resultado"] == "exp(x)"
+
+
+def test_puntos_criticos_ordena_sin_volver_a_interpretar_texto(monkeypatch):
+    def no_se_usa(*a, **k):
+        raise AssertionError("los puntos se deben ordenar con sus valores, no con su texto")
+
+    monkeypatch.setattr("tutor.calculo.simbolico.sp.sympify", no_se_usa)
+    assert [p["punto"] for p in puntos_criticos("(x^2-2)^2 + y^2", ["x", "y"])] == [
+        {"x": "-sqrt(2)", "y": "0"}, {"x": "0", "y": "0"}, {"x": "sqrt(2)", "y": "0"}]
+    assert puntos_criticos("x^2", ["x", "y"])[0]["punto"] == {"x": "0", "y": "cualquier valor"}

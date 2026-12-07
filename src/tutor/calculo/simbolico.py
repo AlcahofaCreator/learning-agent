@@ -193,12 +193,9 @@ def puntos_criticos(expr: str, vars: list[str]) -> list[dict]:
         else:
             tipo = _clasificar(list(H.subs(sol).eigenvals(multiple=True)))
             valor = f.subs(sol)
-        puntos.append({"punto": punto, "valor": str(sp.simplify(valor)), "tipo": tipo})
-
-    def clave(p: dict) -> tuple:
-        return tuple((_valor(sp.sympify(s)) or 0.0) if s != "cualquier valor" else 0.0 for s in p["punto"].values())
-
-    return sorted(puntos, key=clave)
+        orden = tuple((_valor(sol[v]) or 0.0) if v in sol else 0.0 for v in xs)
+        puntos.append((orden, {"punto": punto, "valor": str(sp.simplify(valor)), "tipo": tipo}))
+    return [p for _, p in sorted(puntos, key=lambda par: par[0])]
 
 
 def comprobar_respuesta(respuesta: str, esperada: str, tolerancia: float = 1e-6) -> dict:
