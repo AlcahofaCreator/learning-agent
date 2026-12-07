@@ -3,7 +3,7 @@ import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -16,6 +16,7 @@ from tutor.orquestador.proceso import (
     comando_claude,
     entorno_sin_api_key,
     escribir_mcp_config,
+    patron_de_permiso,
 )
 
 FALSO = str(Path(__file__).resolve().parents[1] / "falsos" / "claude_falso.py")
@@ -284,3 +285,57 @@ def test_mcp_config_que_no_se_puede_escribir_da_error_legible(tmp_path, monkeypa
     monkeypatch.setattr(modulo_proceso.tempfile, "tempdir", str(tmp_path / "no-existe"))
     with pytest.raises(ErrorProceso, match="carpeta temporal"):
         escribir_mcp_config(URL_MCP)
+
+
+def ajustes(comando):
+    return json.loads(comando[comando.index("--settings") + 1])
+
+
+def test_solo_se_permite_escribir_en_materias_clases_y_resumenes(tmp_path):
+    datos = tmp_path / "mis datos (2026)"
+    c = comando_claude(Config(datos=datos), Path("m.json"))
+    raiz = patron_de_permiso(datos)
+    assert raiz.startswith("//") and raiz.endswith("/mis datos (2026)")
+    assert ajustes(c)["permissions"]["allow"] == [
+        "mcp__pizarron",
+        f"Edit({raiz}/materias/**)",
+        f"Edit({raiz}/clases/**)",
+        f"Edit({raiz}/material/**/*.resumen.md)",
+    ]
+    assert c[c.index("--add-dir") + 1] == str(datos)
+
+
+def test_datos_relativos_se_pasan_absolutos(tmp_path, monkeypatch):
+    """Claude Code corre en `sesion/`: una ruta relativa al servidor allá sería otra carpeta."""
+    monkeypatch.chdir(tmp_path)
+    c = comando_claude(Config(datos=Path("d")), Path("m.json"))
+    assert c[c.index("--add-dir") + 1] == str(tmp_path / "d")
+    assert f"Edit({patron_de_permiso(tmp_path / 'd')}/clases/**)" in ajustes(c)["permissions"]["allow"]
+
+
+@pytest.mark.parametrize(
+    ("ruta", "patron"),
+    [
+        (PureWindowsPath(r"C:\Users\ana\Mis cosas\datos"), "//c/Users/ana/Mis cosas/datos"),
+        (PurePosixPath("/home/ana/mis cosas/datos"), "//home/ana/mis cosas/datos"),
+        (PureWindowsPath(r"D:\[2026] cálculo\datos"), "//d/[[]2026] cálculo/datos"),
+        (PurePosixPath("/home/ana/¿que?*/datos"), "//home/ana/¿que[?][*]/datos"),
+        (PurePosixPath(r"/home/ana/a\b/datos"), r"//home/ana/a\\b/datos"),
+    ],
+)
+def test_patron_de_permiso(ruta, patron):
+    """Forma absoluta documentada (`//c/…`), con los comodines de la ruta tomados literales."""
+    assert patron_de_permiso(ruta) == patron
+
+
+def test_solo_las_herramientas_y_los_subagentes_del_tutor(monkeypatch):
+    c = comando_claude(Config(), Path("m.json"))
+    assert c[c.index("--tools") + 1] == "Read,Glob,Edit,Write,Agent"
+    assert c[c.index("--permission-mode") + 1] == "dontAsk"
+    monkeypatch.setenv("CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS", "0")
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+    monkeypatch.setenv("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1")
+    env = entorno_sin_api_key()
+    assert env["CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"] == "1"
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+    assert "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" not in env

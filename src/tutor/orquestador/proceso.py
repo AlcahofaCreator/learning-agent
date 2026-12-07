@@ -7,17 +7,21 @@ import atexit
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from tutor.config import Config
 from tutor.orquestador.eventos import Evento, Init, interpretar
 
 ESPERA_INIT_S = 60
+
+# Lo único que usa el tutor, además del pizarrón: `--tools` no afecta a las herramientas MCP.
+HERRAMIENTAS = "Read,Glob,Edit,Write,Agent"
 
 
 class ErrorProceso(Exception):
@@ -62,10 +66,39 @@ def _borrar_pendientes() -> None:
         shutil.rmtree(_mcp_pendientes.pop(), ignore_errors=True)
 
 
+def patron_de_permiso(ruta: PurePath) -> str:
+    """La ruta absoluta como la esperan las reglas de permisos: `//c/Users/…` o `//home/…`.
+
+    Las reglas son patrones de gitignore, así que los comodines que traiga la ruta van escapados.
+    """
+    texto = ruta.as_posix()
+    if ruta.drive:  # C:/Users -> /c/Users
+        texto = f"/{ruta.drive[0].lower()}{texto[len(ruta.drive):]}"
+    return "/" + re.sub(r"[\[*?]", r"[\g<0>]", texto.replace("\\", r"\\"))
+
+
+def ajustes_de_permisos(datos: Path) -> dict:
+    """Permisos que dependen de dónde está `datos/`; los fijos viven en `sesion/.claude/settings.json`.
+
+    Van por `--settings` porque Claude Code no aplica los `allow` de un proyecto cuya carpeta
+    nunca se marcó como de confianza, y con `-p` no lo pregunta. Para escribir cuenta la regla
+    `Edit(ruta)`, también con la herramienta Write; una regla `Write(ruta)` no hace nada.
+    """
+    permitir = ["mcp__pizarron"]
+    for raiz in dict.fromkeys(patron_de_permiso(r) for r in (datos, datos.resolve())):
+        permitir += [
+            f"Edit({raiz}/materias/**)",
+            f"Edit({raiz}/clases/**)",
+            f"Edit({raiz}/material/**/*.resumen.md)",
+        ]
+    return {"permissions": {"allow": permitir}}
+
+
 def comando_claude(config: Config, mcp_config: Path) -> list[str]:
     if config.comando_claude:
         return list(config.comando_claude)
     exe = shutil.which("claude") or "claude"
+    datos = Path(os.path.abspath(config.datos))  # Claude Code corre en otra carpeta
     comando = [
         exe, "-p",
         "--input-format", "stream-json",
@@ -76,6 +109,10 @@ def comando_claude(config: Config, mcp_config: Path) -> list[str]:
         "--model", config.modelo,
         "--strict-mcp-config",
         "--mcp-config", str(mcp_config),
+        "--settings", json.dumps(ajustes_de_permisos(datos)),
+        "--add-dir", str(datos),
+        "--permission-mode", "dontAsk",  # lo que no está permitido se niega
+        "--tools", HERRAMIENTAS,
         "--allowedTools", "Task",
     ]
     if config.esfuerzo:
@@ -90,6 +127,11 @@ def entorno_sin_api_key() -> dict[str, str]:
     # Las herramientas del pizarrón se cargan desde el inicio: sin el viaje extra de
     # ToolSearch antes de cada dibujo (se puede sobreescribir desde el entorno).
     env.setdefault("ENABLE_TOOL_SEARCH", "false")
+    # Solo los subagentes de sesion/.claude/agents, sin memoria entre clases y sin tomar
+    # instrucciones de un CLAUDE.md que aparezca en datos/.
+    env["CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"] = "1"
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    env.pop("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", None)
     return env
 
 
