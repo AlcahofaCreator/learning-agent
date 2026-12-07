@@ -90,3 +90,18 @@ def test_puntos_criticos_ordena_sin_volver_a_interpretar_texto(monkeypatch):
     assert [p["punto"] for p in puntos_criticos("(x^2-2)^2 + y^2", ["x", "y"])] == [
         {"x": "-sqrt(2)", "y": "0"}, {"x": "0", "y": "0"}, {"x": "sqrt(2)", "y": "0"}]
     assert puntos_criticos("x^2", ["x", "y"])[0]["punto"] == {"x": "0", "y": "cualquier valor"}
+
+
+@pytest.mark.parametrize("resp,esp", [
+    ("0/0", "x^2"), ("1/0", "x^2"), ("oo", "x^2"), ("-oo", "x^2"), ("0/0", "0/0"), ("1/0", "1/0"), ("0/0", "5"), ("1/0", "5"), ("oo", "5"),
+    ("0/0", "oo"), ("1/0", "oo"), ("oo", "-oo"), ("-oo", "oo"), ("oo", "1/0"), ("5", "oo"), ("x^2", "oo"), ("x^2", "0/0"),
+    ("oo - oo", "0"), ("x + 0/0", "x"), ("x/0", "x"), ("oo*x", "oo*x"), ("sin(oo)", "sin(oo)"), ("ln(0)", "x"), ("sqrt(-1)", "1"),
+    ("x", "10^400*x"), ("10^400*x", "x"), ("1/(sen(x)^2+cos(x)^2-1)", "x^2"), ("ln(x-x*(sen(y)^2+cos(y)^2))", "x^2"),
+])
+def test_una_respuesta_no_finita_es_incorrecta(resp, esp):
+    assert comprobar_respuesta(resp, esp)["correcta"] is False
+
+
+@pytest.mark.parametrize("resp,esp", [("oo", "oo"), ("-oo", "-oo"), ("inf", "oo"), ("2*oo", "oo"), ("1/oo", "0"), ("e^(-oo)", "0")])
+def test_un_infinito_esperado_es_correcto(resp, esp):
+    assert comprobar_respuesta(resp, esp)["correcta"] is True

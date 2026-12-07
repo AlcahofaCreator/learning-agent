@@ -198,9 +198,19 @@ def puntos_criticos(expr: str, vars: list[str]) -> list[dict]:
     return [p for _, p in sorted(puntos, key=lambda par: par[0])]
 
 
+def _no_finita(expr: sp.Expr) -> bool:
+    return expr.has(sp.nan, sp.zoo, sp.oo, -sp.oo, sp.AccumBounds)
+
+
 def comprobar_respuesta(respuesta: str, esperada: str, tolerancia: float = 1e-6) -> dict:
     """Compara la respuesta del estudiante con la esperada (simbólica o numéricamente)."""
     r, e = parsear(respuesta), parsear(esperada)
+    if _no_finita(r) or _no_finita(e):
+        if r == e and r in (sp.oo, -sp.oo):
+            return {"correcta": True, "detalle": "Es el mismo infinito que se esperaba."}
+        if _no_finita(r):
+            return {"correcta": False, "detalle": "Tu respuesta no da un valor finito (por ejemplo, divide entre cero)."}
+        return {"correcta": False, "detalle": "Tu respuesta es finita y la esperada no."}
     if sp.simplify(r - e) == 0:
         return {"correcta": True, "detalle": "Es equivalente a la respuesta esperada."}
     libres = sorted(r.free_symbols | e.free_symbols, key=str)
@@ -216,7 +226,8 @@ def comprobar_respuesta(respuesta: str, esperada: str, tolerancia: float = 1e-6)
     for _ in range(5):
         sub = {s: sp.Float(rnd.uniform(0.3, 2.7)) for s in libres}
         vr, ve = _valor(r.subs(sub)), _valor(e.subs(sub))
-        if vr is None or ve is None or abs(vr - ve) > tolerancia * max(1.0, abs(ve)):
+        comparables = vr is not None and ve is not None and math.isfinite(vr) and math.isfinite(ve)
+        if not comparables or abs(vr - ve) > tolerancia * max(1.0, abs(ve)):
             return {"correcta": False,
                     "detalle": f"No son equivalentes: por ejemplo en {', '.join(f'{k}={float(v):.3g}' for k, v in sub.items())} "
                                f"tu respuesta da {vr if vr is None else f'{vr:.6g}'} y la esperada {ve if ve is None else f'{ve:.6g}'}."}
