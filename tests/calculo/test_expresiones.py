@@ -60,3 +60,55 @@ def test_rechaza_acceso_a_atributos(malo):
 
 def test_decimales_siguen_funcionando():
     assert parsear("2.5x") == sp.Float(2.5) * x
+
+
+# --- solo se acepta lo permitido -------------------------------------------------
+
+@pytest.mark.parametrize("malo", [
+    "(x^3).ｄiff(x)",                      # letras de ancho completo: Python las lee como "diff"
+    "x.ｓubs(x, (Catalan).ｎame)",
+    "(x^3).\U0001d41diff(x)",                  # letra matemática en negrita
+    "x.#\ndiff(x)",                            # comentario entre el punto y el nombre
+    "(x^3).\\ndiff(x)",
+    "x.＿＿class＿＿",         # guiones bajos de ancho completo
+    "x＿＿y",
+    "ｓin(x)", "x²", "2·x", "ñ", "x\ty", "x\n+1", "x # y", "x; y", "'x'", "x[0]", "{x}", "x=1", "x<1", "x@y",
+])
+def test_rechaza_caracteres_fuera_de_la_lista(malo):
+    with pytest.raises(ErrorCalculo, match="(?s)No pude interpretar.*no se permite"):
+        parsear(malo)
+
+
+@pytest.mark.parametrize("malo", [
+    "x.diff", "x.diff(x)", "(x^3).diff(x)", "x . diff(x)", "sin(x).diff(x)", "2.5.real", "x._hash", "x.__class__",
+    "(x, y)", "x, y", "x,", "()", "sin((x, y))", "max((1, 2))",
+    "max(*x)", "sin(*(x, y))", "sin(**x)",
+    "sin", "sin + 1", "max(sin, 2)", "(sin)(x)(y)", "sin(x)(y, z)", "x(y, z)", "(x+1)(y, z)",
+    "lambda", "lambda x", "x if y else z", "x and y", "not x", "x in y", "x is y", "x for x in y", "True", "None",
+    "x//2", "1j",
+    "Integer", "Symbol(x)", "Function(x)", "Integer(x)", "Float(x)", "Symbol", "Integer(2, 3)",
+])
+def test_rechaza_estructuras_que_no_son_aritmetica(malo):
+    with pytest.raises(ErrorCalculo, match="No pude interpretar"):
+        parsear(malo)
+
+
+def test_el_arbol_se_revisa_completo_antes_de_evaluar(monkeypatch):
+    from tutor.calculo import expresiones
+
+    llamadas = []
+    monkeypatch.setitem(expresiones._FUNCIONES, "sin", lambda v: llamadas.append(v) or v)
+    parsear("sin(x) + 1")
+    assert len(llamadas) == 1
+    with pytest.raises(ErrorCalculo):
+        parsear("sin(x) + x.diff")
+    assert len(llamadas) == 1
+
+
+@pytest.mark.parametrize("texto,esperado", [
+    ("sen 2x", sp.sin(2*x)), ("xe^x", x*sp.exp(x)), ("(x+1)(x-1)", (x + 1)*(x - 1)), ("x**2", x**2),
+    ("5!/(2!3!)", sp.Integer(10)), ("-x^2", -x**2), ("+x", x), ("max(2, x, 3)", sp.Max(3, x)), ("log(8, 2)", sp.Integer(3)),
+    ("2.5e-3x", sp.Float("2.5e-3")*x), ("λ*e^(-λ*x)", sp.Symbol("λ")*sp.exp(-sp.Symbol("λ")*x)), ("oo", sp.oo),
+])
+def test_la_notacion_de_clase_sigue_igual(texto, esperado):
+    assert parsear(texto) == esperado

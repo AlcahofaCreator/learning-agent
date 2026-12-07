@@ -1,7 +1,15 @@
-"""Interpretación segura de expresiones escritas "como en clase"."""
+"""Interpretación segura de expresiones escritas "como en clase".
+
+Solo se acepta lo que está en una lista de lo permitido, en dos capas: primero los
+caracteres del texto y después el árbol que resulta de interpretarlo. Nunca se usa `eval`:
+el mismo árbol que se revisó se recorre con operaciones aritméticas y funciones conocidas.
+"""
 
 from __future__ import annotations
 
+import ast
+import keyword
+import operator
 import re
 
 import sympy as sp
@@ -13,19 +21,26 @@ from sympy.parsing.sympy_parser import (
     function_exponentiation,
     implicit_application,
     implicit_multiplication,
-    lambda_notation,
-    parse_expr,
-    repeated_decimals,
     split_symbols_custom,
+    stringify_expr,
 )
 
 from .errores import ErrorCalculo
 
-# Palabras peligrosas, caracteres de cadena/sentencia y CUALQUIER acceso a atributos
-# (un punto seguido de letra o guion bajo; los decimales como 2.5 siguen permitidos).
-_PROHIBIDO = re.compile(
-    r"__|\b(import|lambda|open|exec|eval)\b|\.\s*[A-Za-z_]|[" + re.escape(";'\"`\\[]{}") + "]"
-)
+# Capa 1: los únicos caracteres que se usan al escribir matemáticas. Las letras van una por
+# una o en rangos ASCII porque Python convierte otras letras Unicode (ancho completo, negritas
+# matemáticas…) en letras normales, y así se podía escribir un nombre sin que el filtro lo viera.
+_GRIEGAS = "αβγδεζηθικλμνξοπρσςτυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ"
+_NO_PERMITIDO = re.compile(rf"__|[^A-Za-z0-9{_GRIEGAS} +\-*/^(),.!_]")
+_PALABRA = re.compile(rf"[A-Za-z{_GRIEGAS}_][A-Za-z0-9{_GRIEGAS}_]*")
+_NUMERO = re.compile(r"[0-9_]*\.?[0-9_]*([eE][+-]?[0-9_]+)?")
+
+# Capa 2: las únicas operaciones que puede tener el árbol.
+_OPERACIONES = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.Pow: operator.pow,
+}
+_SIGNOS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 _FUNCIONES: dict[str, object] = {
     "sin": sp.sin, "sen": sp.sin, "cos": sp.cos, "tan": sp.tan,
@@ -46,10 +61,10 @@ PARAMETROS = ("lam", "mu", "sigma", "alpha", "beta", "theta", "rho", "tau", "phi
 # Letras que se pueden juntar por multiplicación implícita: "3xy" = 3*x*y, "xe^x" = x*e^x.
 _LETRAS_PARTIBLES = set("abcdeknpqrstuvwxyz")
 
-_GLOBALES: dict[str, object] = {
-    "__builtins__": {},
-    "Integer": sp.Integer, "Float": sp.Float, "Rational": sp.Rational,
-    "Symbol": sp.Symbol, "Function": sp.Function,
+# Lo que escriben las transformaciones de SymPy alrededor de números y nombres: 2 → Integer(2),
+# 2.5 → Float('2.5'), x → Symbol('x'), foo( → Function('foo')(.
+_GENERADOS: dict[str, object] = {
+    "Integer": sp.Integer, "Float": sp.Float, "Symbol": sp.Symbol, "Function": sp.Function,
 }
 
 
@@ -58,7 +73,7 @@ def _partir(nombre: str) -> bool:
 
 
 _TRANSFORMACIONES = (
-    lambda_notation, auto_symbol, repeated_decimals, auto_number, factorial_notation,
+    auto_symbol, auto_number, factorial_notation,
     split_symbols_custom(_partir), implicit_multiplication, implicit_application,
     function_exponentiation, convert_xor,
 )
@@ -72,6 +87,65 @@ def _error(texto: str, detalle: str = "") -> ErrorCalculo:
     )
 
 
+class _NoPermitido(Exception):
+    """El árbol tiene algo que no es aritmética ni una función conocida."""
+
+
+def _es_funcion(valor: object) -> bool:
+    return callable(valor) and not isinstance(valor, sp.Basic)
+
+
+def _es_generado(nodo: ast.AST) -> bool:
+    """¿Es Integer(2), Float('2.5'), Symbol('x') o Function('foo'), con un argumento válido?"""
+    if not (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Name) and nodo.func.id in _GENERADOS
+            and len(nodo.args) == 1 and not nodo.keywords and isinstance(nodo.args[0], ast.Constant)):
+        return False
+    valor = nodo.args[0].value
+    if nodo.func.id == "Integer":
+        return type(valor) is int
+    patron = _NUMERO if nodo.func.id == "Float" else _PALABRA
+    return type(valor) is str and patron.fullmatch(valor) is not None
+
+
+def _revisar(nodo: ast.AST, nombres: dict[str, object]) -> None:
+    """Lanza `_NoPermitido` si el árbol tiene algo más que aritmética y llamadas a funciones de `nombres`."""
+    if isinstance(nodo, ast.BinOp) and type(nodo.op) in _OPERACIONES:
+        _revisar(nodo.left, nombres)
+        _revisar(nodo.right, nombres)
+    elif isinstance(nodo, ast.UnaryOp) and type(nodo.op) in _SIGNOS:
+        _revisar(nodo.operand, nombres)
+    elif isinstance(nodo, ast.Name) and nodo.id in nombres:
+        if _es_funcion(nombres[nodo.id]):
+            raise _NoPermitido(f"a «{nodo.id}» le falta su argumento entre paréntesis")
+    elif _es_generado(nodo) and nodo.func.id != "Function":
+        pass
+    elif isinstance(nodo, ast.Call) and not nodo.keywords:
+        conocida = isinstance(nodo.func, ast.Name) and _es_funcion(nombres.get(nodo.func.id))
+        desconocida = _es_generado(nodo.func) and nodo.func.func.id == "Function"  # parsear dice cuál es
+        if not (conocida or desconocida):
+            raise _NoPermitido("solo se pueden llamar funciones conocidas")
+        for arg in nodo.args:
+            _revisar(arg, nombres)
+    elif isinstance(nodo, ast.Attribute):
+        raise _NoPermitido("no se permite un punto seguido de un nombre")
+    else:
+        raise _NoPermitido("no es una expresión matemática")
+
+
+def _evaluar(nodo: ast.AST, nombres: dict[str, object]) -> object:
+    """Calcula un árbol que ya pasó por `_revisar`."""
+    if isinstance(nodo, ast.BinOp):
+        return _OPERACIONES[type(nodo.op)](_evaluar(nodo.left, nombres), _evaluar(nodo.right, nombres))
+    if isinstance(nodo, ast.UnaryOp):
+        return _SIGNOS[type(nodo.op)](_evaluar(nodo.operand, nombres))
+    if isinstance(nodo, ast.Name):
+        return nombres[nodo.id]
+    if _es_generado(nodo):
+        return _GENERADOS[nodo.func.id](nodo.args[0].value)
+    funcion = nombres[nodo.func.id] if isinstance(nodo.func, ast.Name) else _evaluar(nodo.func, nombres)
+    return funcion(*[_evaluar(arg, nombres) for arg in nodo.args])
+
+
 def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
     """Convierte texto de clase (x^2, 2x, sen(x), ln(x), raiz(x)…) en una expresión SymPy.
 
@@ -80,15 +154,22 @@ def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
     """
     if not isinstance(texto, str) or not texto.strip():
         raise _error(str(texto), "está vacía")
-    m = _PROHIBIDO.search(texto)
+    texto = texto.strip()
+    m = _NO_PERMITIDO.search(texto)
     if m:
-        raise _error(texto, f"no se permite «{m.group(0).strip()}»")
+        raise _error(texto, f"no se permite «{m.group(0) if m.group(0).isprintable() else repr(m.group(0))[1:-1]}»")
+    reservada = next((p for p in _PALABRA.findall(texto) if keyword.iskeyword(p)), None)
+    if reservada:
+        raise _error(texto, f"no se permite «{reservada}»")
     locales = dict(_FUNCIONES)
     for nombre in (*PARAMETROS, *(variables or [])):
         locales[nombre] = sp.Symbol(nombre)
     try:
-        expr = parse_expr(texto.strip(), local_dict=locales, global_dict=dict(_GLOBALES),
-                          transformations=_TRANSFORMACIONES, evaluate=True)
+        arbol = ast.parse(stringify_expr(texto, locales, _GENERADOS, _TRANSFORMACIONES), mode="eval").body
+        _revisar(arbol, locales)
+        expr = _evaluar(arbol, locales)
+    except _NoPermitido as e:
+        raise _error(texto, str(e)) from e
     except Exception as e:  # SyntaxError, TypeError, TokenError…
         raise _error(texto) from e
     if not isinstance(expr, sp.Expr):
