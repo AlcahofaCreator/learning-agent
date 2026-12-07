@@ -21,7 +21,7 @@ from .config import CARPETA_WEB, Config, cargar_config
 from .mcp_server import crear_mcp
 from .orquestador.clase import Clase
 from .orquestador.fila import HubDeVoz
-from .orquestador.proceso import ProcesoClaude, comando_claude
+from .orquestador.proceso import ProcesoClaude, comando_claude, escribir_mcp_config
 from .pizarron.hub import PizarronHub
 from .voz.muletillas import NOMBRE_MP3, Muletillas
 from .voz.pronunciacion import Pronunciador
@@ -109,8 +109,8 @@ def crear_app(
     puerto: int | None = None,
 ) -> FastAPI:
     """Arma la app. `fabrica_proceso` crea el proceso de Claude Code de la clase por voz (por
-    defecto, `claude` con `datos/cache/mcp-voz.json`); `puerto` es en el que escucha la app: el de
-    `/mcp-voz` en ese archivo y el de los orígenes permitidos (por defecto, `config.puerto`)."""
+    defecto, `claude` con una configuración MCP nueva en cada lanzamiento); `puerto` es en el que
+    escucha la app: el de `/mcp-voz` y el de los orígenes permitidos (por defecto, `config.puerto`)."""
     hub = hub or PizarronHub()
     config = config or cargar_config()
     puerto = puerto or config.puerto
@@ -139,19 +139,15 @@ def crear_app(
     mcp_voz_app = mcp_voz.streamable_http_app(
         streamable_http_path="/mcp-voz", stateless_http=True, transport_security=seguridad_mcp
     )
-    # El Claude Code de la clase por voz solo ve este servidor MCP, con el nombre `pizarron`.
-    mcp_json = config.datos / "cache" / "mcp-voz.json"
-    mcp_json.parent.mkdir(parents=True, exist_ok=True)
-    url_mcp_voz = f"http://localhost:{puerto}/mcp-voz"
-    mcp_json.write_text(
-        json.dumps({"mcpServers": {"pizarron": {"type": "http", "url": url_mcp_voz}}}, indent=2),
-        encoding="utf-8",
-    )
-    fabrica = fabrica_proceso or (
-        lambda: ProcesoClaude(comando_claude(config, mcp_json), config.carpeta_sesion)
-    )
+
+    def lanzar_claude() -> ProcesoClaude:
+        # El Claude Code de la clase por voz solo ve este servidor MCP, con el nombre `pizarron`.
+        mcp_config = escribir_mcp_config(f"http://localhost:{puerto}/mcp-voz")
+        return ProcesoClaude(comando_claude(config, mcp_config), config.carpeta_sesion, mcp_config=mcp_config)
+
     clase = Clase(
-        hub, hub_voz, voz, almacen, muletillas, fabrica, config.datos / "registros" / "voz.jsonl"
+        hub, hub_voz, voz, almacen, muletillas, fabrica_proceso or lanzar_claude,
+        config.datos / "registros" / "voz.jsonl",
     )
 
     @asynccontextmanager

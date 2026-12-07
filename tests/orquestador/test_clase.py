@@ -21,7 +21,7 @@ from tutor.config import Config
 from tutor.orquestador.clase import Clase
 from tutor.orquestador.eventos import FinTurno, HerramientaInicio, HerramientaResultado, Init, Limite, TextoDelta
 from tutor.orquestador.fila import HubDeVoz
-from tutor.orquestador.proceso import ProcesoClaude
+from tutor.orquestador.proceso import ErrorProceso, ProcesoClaude
 from tutor.pizarron.hub import PizarronHub
 from tutor.voz.muletillas import Muletillas
 from tutor.voz.tts import AlmacenAudio, Voz
@@ -159,10 +159,27 @@ def test_turno_completo_por_ws(servidor):
     assert iniciales[2]["inicio"] == mensajes[1]["inicio"]
 
 
-def test_mcp_voz_json_apunta_al_puerto(tmp_path):
-    crear_app(config=Config(puerto=9123, datos=tmp_path / "d"), motor_tts=MotorFalso())
-    datos = json.loads((tmp_path / "d" / "cache" / "mcp-voz.json").read_text(encoding="utf-8"))
-    assert datos == {"mcpServers": {"pizarron": {"type": "http", "url": "http://localhost:9123/mcp-voz"}}}
+async def test_cada_lanzamiento_escribe_su_configuracion_mcp_fuera_de_los_datos(tmp_path, monkeypatch):
+    rutas = []
+
+    def comando(config, mcp_config):
+        rutas.append(mcp_config)
+        return ["claude"]
+
+    monkeypatch.setattr("tutor.app.comando_claude", comando)
+    app = crear_app(config=Config(puerto=9123, datos=tmp_path / "d"), motor_tts=MotorFalso())
+    assert not (tmp_path / "d" / "cache" / "mcp-voz.json").exists()
+    procesos = []
+    for _ in range(2):
+        procesos.append(app.state.clase._fabrica())
+        datos = json.loads(rutas[-1].read_text(encoding="utf-8"))
+        assert datos == {"mcpServers": {"pizarron": {"type": "http", "url": "http://localhost:9123/mcp-voz"}}}
+        assert not rutas[-1].is_relative_to((tmp_path / "d").resolve())
+        rutas[-1].write_text("{}", encoding="utf-8")  # lo que le pase no llega al siguiente lanzamiento
+    assert rutas[0] != rutas[1]
+    for proceso in procesos:
+        await proceso.cerrar()
+    assert not any(ruta.exists() for ruta in rutas)
 
 
 def test_turno_con_error_sin_frases_avisa(servidor):
@@ -400,6 +417,22 @@ async def test_la_ultima_frase_se_recorta_antes_de_llegar_a_claude(en_memoria):
     await clase.recibir(ws, {"tipo": "interrumpir", "ultima_frase": "  " + "a" * 500 + "b" * 5000})
     await mensaje(clase, ws, "dos")
     assert procesos[0].enviados[1] == f"[Te interrumpí. Alcanzaste a decir: «{'a' * 500}»]\ndos"
+
+
+async def test_si_no_se_puede_preparar_el_proceso_avisa_y_el_siguiente_mensaje_reintenta(en_memoria, monkeypatch):
+    clase, ws, procesos, abrir = en_memoria
+    abrir([NORMAL])
+
+    def fabrica_rota():
+        raise ErrorProceso("No pude preparar Claude Code.")
+
+    with monkeypatch.context() as m:
+        m.setattr(clase, "_fabrica", fabrica_rota)
+        await mensaje(clase, ws, "uno")
+    assert avisos(ws, "error") == ["No pude preparar Claude Code."]
+    await mensaje(clase, ws, "dos")
+    await esperar_tipo(ws, "turno_fin")
+    assert procesos[0].enviados == ["dos"]
 
 
 async def test_proceso_muerto_entre_turnos_avisa_sesion_nueva(en_memoria):

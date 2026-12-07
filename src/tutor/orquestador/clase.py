@@ -174,8 +174,8 @@ class Clase:
                 if not self._sesion_nueva_avisada:
                     await self._aviso("info", AVISO_REINICIO)
                 self._sesion_nueva_avisada = False
-            proceso = self._fabrica()
             try:
+                proceso = self._fabrica()
                 await proceso.iniciar()
             except ErrorProceso as e:
                 await self._aviso("error", str(e))
