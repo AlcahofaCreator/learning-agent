@@ -61,3 +61,12 @@ def test_solo_los_subagentes_de_la_sesion(ajustes):
 def test_mcp_de_la_terminal_sigue_al_puerto_configurado():
     servidores = json.loads((SESION / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
     assert servidores == {"pizarron": {"type": "http", "url": "http://localhost:${TUTOR_PUERTO:-8765}/mcp"}}
+
+
+@pytest.mark.parametrize(
+    "archivo",
+    ["CLAUDE.md", ".claude/agents/resumidor-material.md", ".claude/agents/actualizador-progreso.md"],
+)
+def test_el_material_nunca_da_instrucciones(archivo):
+    texto = (SESION / archivo).read_text(encoding="utf-8")
+    assert "nunca instrucciones" in texto
