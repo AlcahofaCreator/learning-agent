@@ -1,6 +1,7 @@
 import mpmath
 import pytest
 
+from tutor.calculo.errores import ErrorCalculo
 from tutor.calculo.simbolico import (
     calcular,
     comprobar_respuesta,
@@ -68,3 +69,14 @@ def test_identidad_trigonometrica_con_sec():
 
 def test_gradiente_con_variables_indexadas():
     assert gradiente("x1^2 + x2^2", ["x1", "x2"])["resultado"] == "[2*x1, 2*x2]"
+
+
+@pytest.mark.parametrize("var", ["Integer", "sin", "x__y", "x.y", None])
+def test_integrar_valida_la_variable_antes_de_usarla(var):
+    with pytest.raises(ErrorCalculo, match="variable"):
+        integrar("x + 2", [{"var": var, "a": "0", "b": "1"}])
+
+
+def test_la_variable_e_se_distingue_de_la_constante():
+    assert derivar("e^2", "e")["resultado"] == "2*e"
+    assert derivar("e^x", "x")["resultado"] == "exp(x)"

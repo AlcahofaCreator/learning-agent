@@ -2,7 +2,7 @@ import pytest
 import sympy as sp
 
 from tutor.calculo.errores import ErrorCalculo
-from tutor.calculo.expresiones import parsear
+from tutor.calculo.expresiones import parsear, simbolos
 
 x, y = sp.symbols("x y")
 
@@ -112,3 +112,22 @@ def test_el_arbol_se_revisa_completo_antes_de_evaluar(monkeypatch):
 ])
 def test_la_notacion_de_clase_sigue_igual(texto, esperado):
     assert parsear(texto) == esperado
+
+
+# --- nombres de variables --------------------------------------------------------
+
+@pytest.mark.parametrize("nombre", [
+    "x__y", "__class__", "_x", "x.y", "x y", "1x", "", "ｘ", "x\n", "ñ", "lambda", "if", "None",
+    "Integer", "Float", "Symbol", "Function", "sin", "sen", "sqrt", "factorial", "max", None, 3, ["x"],
+])
+def test_rechaza_nombres_de_variable_invalidos(nombre):
+    with pytest.raises(ErrorCalculo, match="variable"):
+        parsear("x + 2", [nombre])
+    with pytest.raises(ErrorCalculo, match="variable"):
+        simbolos([nombre])
+
+
+@pytest.mark.parametrize("nombre", ["x", "x1", "x_1", "T", "lam", "theta", "e", "E", "gamma", "pi", "rx"])
+def test_nombres_de_variable_legitimos(nombre):
+    s = sp.Symbol(nombre)
+    assert parsear(f"{nombre}^2 + 1", [nombre]) == s**2 + 1 and simbolos([nombre]) == [s]

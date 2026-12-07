@@ -87,12 +87,21 @@ def _error(texto: str, detalle: str = "") -> ErrorCalculo:
     )
 
 
-class _NoPermitido(Exception):
-    """El árbol tiene algo que no es aritmética ni una función conocida."""
-
-
 def _es_funcion(valor: object) -> bool:
     return callable(valor) and not isinstance(valor, sp.Basic)
+
+
+def _validar_variables(nombres: list[str]) -> None:
+    """Las constantes (e, E, pi) sí se pueden usar como variable; las funciones no, salvo la letra griega gamma."""
+    for n in nombres:
+        if not isinstance(n, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", n) or "__" in n or keyword.iskeyword(n):
+            raise ErrorCalculo(f"«{n}» no es un nombre de variable válido.")
+        if n in _GENERADOS or (_es_funcion(_FUNCIONES.get(n)) and n != "gamma"):
+            raise ErrorCalculo(f"«{n}» no puede ser una variable porque ya es el nombre de una función.")
+
+
+class _NoPermitido(Exception):
+    """El árbol tiene algo que no es aritmética ni una función conocida."""
 
 
 def _es_generado(nodo: ast.AST) -> bool:
@@ -161,8 +170,10 @@ def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
     reservada = next((p for p in _PALABRA.findall(texto) if keyword.iskeyword(p)), None)
     if reservada:
         raise _error(texto, f"no se permite «{reservada}»")
+    variables = variables or []
+    _validar_variables(variables)
     locales = dict(_FUNCIONES)
-    for nombre in (*PARAMETROS, *(variables or [])):
+    for nombre in (*PARAMETROS, *variables):
         locales[nombre] = sp.Symbol(nombre)
     try:
         arbol = ast.parse(stringify_expr(texto, locales, _GENERADOS, _TRANSFORMACIONES), mode="eval").body
@@ -174,7 +185,7 @@ def parsear(texto: str, variables: list[str] | None = None) -> sp.Expr:
         raise _error(texto) from e
     if not isinstance(expr, sp.Expr):
         raise _error(texto, "no es una expresión matemática")
-    conocidos = set(PARAMETROS) | set(variables or [])
+    conocidos = {*PARAMETROS, *variables}
     desconocidos = sorted(
         {str(s) for s in expr.free_symbols if len(str(s)) > 1 and str(s) not in conocidos}
         | {str(f.func) for f in expr.atoms(sp.core.function.AppliedUndef)}
@@ -191,7 +202,5 @@ def simbolos(nombres: list[str]) -> list[sp.Symbol]:
     """Crea los símbolos de las variables indicadas (p. ej. ["x", "y"])."""
     if not nombres:
         raise ErrorCalculo("Indica al menos una variable.")
-    for n in nombres:
-        if not isinstance(n, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", n):
-            raise ErrorCalculo(f"«{n}» no es un nombre de variable válido.")
+    _validar_variables(nombres)
     return [sp.Symbol(n) for n in nombres]
