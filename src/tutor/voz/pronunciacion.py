@@ -121,7 +121,7 @@ class Pronunciador:
             nonlocal fin_con_espacio
             if m.group("palabra") is not None:
                 return self._palabras[m.group("palabra").lower()]
-            if m.group("letra") is not None:
+            if self._letras and m.group("letra") is not None:  # sin letras no existe el grupo
                 return self._letras[m.group("letra")]
             # los signos se pegan al texto vecino: se les da espacio solo donde hace falta
             antes = m.string[m.start() - 1] if m.start() > 0 else " "

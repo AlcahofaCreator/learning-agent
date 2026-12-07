@@ -193,3 +193,8 @@ def test_lo_demas_no_se_toma_como_letra_suelta(texto):
 def test_el_usuario_manda_sobre_las_letras_y_sobre_sale():
     p = Pronunciador({"V": "ve chica", "sale": "sale"})
     assert p("La V sale de la X.") == "La ve chica sale de la equis."
+
+
+def test_personalizar_todas_las_letras_solas_no_rompe_la_voz():
+    p = Pronunciador({"v": "be", "x": "equis", "i": "i latina"})
+    assert p.pronunciar("la V, sigma y ≤ 3") == "la be, sigma y menor o igual que 3"
