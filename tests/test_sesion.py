@@ -56,3 +56,8 @@ def test_solo_los_subagentes_de_la_sesion(ajustes):
     propios = {a.stem for a in (SESION / ".claude" / "agents").glob("*.md")}
     assert propios == {"resumidor-material", "actualizador-progreso"}
     assert not {f"Agent({p})" for p in propios} & negados
+
+
+def test_mcp_de_la_terminal_sigue_al_puerto_configurado():
+    servidores = json.loads((SESION / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert servidores == {"pizarron": {"type": "http", "url": "http://localhost:${TUTOR_PUERTO:-8765}/mcp"}}

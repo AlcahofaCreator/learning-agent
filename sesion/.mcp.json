@@ -2,7 +2,7 @@
   "mcpServers": {
     "pizarron": {
       "type": "http",
-      "url": "http://localhost:8765/mcp"
+      "url": "http://localhost:${TUTOR_PUERTO:-8765}/mcp"
     }
   }
 }
