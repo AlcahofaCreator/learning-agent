@@ -120,9 +120,37 @@ def comando_claude(config: Config, mcp_config: Path) -> list[str]:
     return comando
 
 
+# Variables que harían que Claude Code use otra cuenta, otro proveedor u otro servidor en vez
+# de la sesión de la suscripción. CLAUDE_CODE_OAUTH_TOKEN se queda: es de la suscripción.
+DESVIAN_DE_LA_SUSCRIPCION = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    # Otros proveedores
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_MANTLE",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+    # Otro servidor o credenciales en los encabezados
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    # Perfiles y federación de identidad: van antes que la sesión de /login
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_IDENTITY_TOKEN",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_SERVICE_ACCOUNT_ID",
+    "ANTHROPIC_WORKSPACE_ID",
+    # Modo mínimo (--bare): no lee la sesión de la suscripción
+    "CLAUDE_CODE_SIMPLE",
+)
+
+
 def entorno_sin_api_key() -> dict[str, str]:
     env = dict(os.environ)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+    for k in DESVIAN_DE_LA_SUSCRIPCION:
         env.pop(k, None)
     # Las herramientas del pizarrón se cargan desde el inicio: sin el viaje extra de
     # ToolSearch antes de cada dibujo (se puede sobreescribir desde el entorno).

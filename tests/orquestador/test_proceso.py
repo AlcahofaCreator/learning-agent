@@ -339,3 +339,24 @@ def test_solo_las_herramientas_y_los_subagentes_del_tutor(monkeypatch):
     assert env["CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"] == "1"
     assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     assert "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD" not in env
+
+
+def test_el_entorno_no_desvia_a_claude_de_la_suscripcion(monkeypatch):
+    desvian = [
+        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID",
+        "ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_SERVICE_ACCOUNT_ID",
+        "ANTHROPIC_WORKSPACE_ID",
+        "CLAUDE_CODE_SIMPLE",
+    ]
+    # El inicio de sesión de la suscripción: el token de `claude setup-token`, la carpeta
+    # donde Claude Code guarda la sesión y lo que necesita para salir a internet.
+    necesarias = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS", "PATH"]
+    for nombre in desvian + necesarias:
+        monkeypatch.setenv(nombre, "x")
+    env = entorno_sin_api_key()
+    assert [n for n in desvian if n in env] == []
+    assert [n for n in necesarias if env.get(n) != "x"] == []
