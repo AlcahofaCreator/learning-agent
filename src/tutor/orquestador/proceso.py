@@ -66,19 +66,43 @@ def _borrar_pendientes() -> None:
         shutil.rmtree(_mcp_pendientes.pop(), ignore_errors=True)
 
 
+def _pasa_por_cmd(exe: str) -> bool:
+    return exe.lower().endswith((".cmd", ".bat"))
+
+
+def _revisar_para_cmd(comando: list[str]) -> None:
+    """Windows corre un .cmd con cmd.exe, que cambia estos caracteres o parte el comando en dos.
+
+    No hay forma segura de escaparlos (`%` se expande incluso entre comillas), así que se rechazan.
+    """
+    for argumento in comando:
+        if re.search(r"[&|<>^%!\r\n]", argumento):
+            raise ErrorProceso(
+                f"No puedo lanzar Claude Code con «{argumento}»: la versión instalada con npm no "
+                "admite los caracteres & | < > ^ % !. Cambia ese nombre o instala la versión con "
+                "claude.exe, como explica https://code.claude.com/docs/es/setup."
+            )
+
+
 def buscar_claude() -> str:
     """Ruta absoluta del Claude Code instalado.
 
     Se revisa el PATH carpeta por carpeta, sin las relativas ni la actual: en Windows,
     `shutil.which("claude")` empieza por la carpeta actual y lanzaría un `claude` ajeno.
+    Un `claude.cmd` (el de npm en Windows) solo se usa si no hay un `claude.exe`.
     """
     actual = Path.cwd().resolve()
+    de_npm = None
     for carpeta in os.environ.get("PATH", "").split(os.pathsep):
         carpeta = carpeta.strip('"')
         if not os.path.isabs(carpeta) or Path(carpeta).resolve() == actual:
             continue
         if exe := shutil.which(os.path.join(carpeta, "claude")):
-            return exe
+            if not _pasa_por_cmd(exe):
+                return exe
+            de_npm = de_npm or exe
+    if de_npm:
+        return de_npm
     raise ErrorProceso(
         "No encontré Claude Code. Instálalo como explica https://code.claude.com/docs/es/setup, "
         "ejecuta `claude` en una terminal para iniciar sesión con tu suscripción y vuelve a "
@@ -136,6 +160,8 @@ def comando_claude(config: Config, mcp_config: Path) -> list[str]:
     ]
     if config.esfuerzo:
         comando += ["--effort", config.esfuerzo]
+    if _pasa_por_cmd(comando[0]):
+        _revisar_para_cmd([str(datos), *comando])  # `datos` primero: se entiende mejor que el JSON
     return comando
 
 

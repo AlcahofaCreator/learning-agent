@@ -427,3 +427,58 @@ async def test_taskkill_se_llama_por_su_ruta_completa(abrir, monkeypatch):
     exe = Path(llamadas[0][0])
     assert exe.is_absolute() and exe.is_file()
     assert [x.lower() for x in exe.parts[-2:]] == ["system32", "taskkill.exe"]
+
+
+solo_windows = pytest.mark.skipif(sys.platform != "win32", reason="los .cmd solo existen en Windows")
+
+
+@pytest.fixture
+def claude_de_npm(tmp_path, monkeypatch):
+    """Un `claude.cmd` como el que genera npm, que reenvía a un programa que imprime sus argumentos."""
+    npm = tmp_path / "npm"
+    npm.mkdir()
+    (npm / "eco.py").write_text("import json, sys; print(json.dumps(sys.argv[1:]))", encoding="utf-8")
+    cmd = npm / "claude.CMD"
+    cmd.write_text(
+        "@ECHO off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\n"
+        f'"{sys.executable}" "%dp0%\\eco.py"   %*\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PATH", str(npm))
+    return cmd
+
+
+@solo_windows
+def test_prefiere_el_exe_aunque_npm_este_antes_en_el_path(claude_de_npm, claude_instalado, monkeypatch):
+    monkeypatch.setenv("PATH", os.pathsep.join([str(claude_de_npm.parent), str(claude_instalado.parent)]))
+    c = comando_claude(Config(datos=Path("C:/R&D/datos")), Path("m.json"))
+    assert Path(c[0]) == claude_instalado  # y a un .exe le llega cualquier ruta tal cual
+
+
+@solo_windows
+def test_por_el_cmd_de_npm_los_argumentos_llegan_intactos(claude_de_npm, tmp_path):
+    c = comando_claude(Config(datos=tmp_path / "Mis cosas (cálculo) [2026]" / "datos"), Path("m.json"))
+    assert Path(c[0]) == claude_de_npm
+    salida = subprocess.run(c, capture_output=True, check=True, text=True).stdout
+    assert json.loads(salida) == c[1:]
+
+
+@solo_windows
+@pytest.mark.parametrize("carpeta", ["a&echo INYECTADO", "con espacio & echo INYECTADO", "x%OS%", "a^b", "a!b"])
+def test_por_el_cmd_de_npm_no_pasa_una_ruta_que_cmd_interpreta(claude_de_npm, tmp_path, carpeta):
+    """cmd.exe cambiaría la ruta o ejecutaría una parte como otro comando."""
+    with pytest.raises(ErrorProceso, match="claude.exe") as e:
+        comando_claude(Config(datos=tmp_path / carpeta / "datos"), Path("m.json"))
+    assert str(tmp_path / carpeta / "datos") in str(e.value)
+
+
+@solo_windows
+def test_por_el_cmd_de_npm_se_revisan_todos_los_argumentos(claude_de_npm, tmp_path):
+    datos = tmp_path / "datos"
+    for config, mcp in (
+        (Config(datos=datos, modelo="sonnet&echo INYECTADO"), Path("m.json")),
+        (Config(datos=datos, esfuerzo="low|more"), Path("m.json")),
+        (Config(datos=datos), Path("C:/Users/R&D/Temp/mcp.json")),
+    ):
+        with pytest.raises(ErrorProceso, match="claude.exe"):
+            comando_claude(config, mcp)
