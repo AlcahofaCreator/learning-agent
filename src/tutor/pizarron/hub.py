@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any, Protocol
 
 from .modelos import Plan
 
 
 class Conexion(Protocol):
-    async def send_json(self, data: Any) -> None: ...
+    async def send_text(self, data: str) -> None: ...
+
+
+def _a_texto(mensaje: dict[str, Any]) -> str:
+    """JSON en ASCII: un carácter Unicode incompleto viaja escapado en lugar de tirar la conexión."""
+    return json.dumps(mensaje, separators=(",", ":"))
 
 
 class PizarronHub:
@@ -40,7 +46,7 @@ class PizarronHub:
     async def conectar(self, ws: Conexion) -> None:
         async with self._candado:
             self._seq += 1
-            await ws.send_json({**self.snapshot(), "seq": self._seq})
+            await ws.send_text(_a_texto({**self.snapshot(), "seq": self._seq}))
             self._conexiones.add(ws)
 
     def desconectar(self, ws: Conexion) -> None:
@@ -53,7 +59,7 @@ class PizarronHub:
     async def _enviar(self, ws: Conexion, mensaje: dict) -> None:
         # Quien llama ya tiene el candado; una conexión que falla se descarta.
         try:
-            await ws.send_json(mensaje)
+            await ws.send_text(_a_texto(mensaje))
         except Exception:
             self._conexiones.discard(ws)
 

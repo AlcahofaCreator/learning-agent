@@ -334,7 +334,7 @@ class ProcesoClaude:
                 return ev
 
     def _escribir(self, obj: dict) -> None:
-        self._salida.put(json.dumps(obj, ensure_ascii=False) + "\n")
+        self._salida.put(json.dumps(obj) + "\n")  # en ASCII, por si el texto trae un carácter incompleto
 
     async def enviar(self, texto: str) -> None:
         if not self.vivo:

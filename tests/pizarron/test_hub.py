@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from tutor.pizarron.hub import PizarronHub
@@ -8,8 +10,8 @@ class WSFalso:
     def __init__(self):
         self.recibidos = []
 
-    async def send_json(self, m):
-        self.recibidos.append(m)
+    async def send_text(self, t):
+        self.recibidos.append(json.loads(t))
 
 
 async def test_reemplazo_conserva_orden_y_snapshot_tardio():
@@ -79,7 +81,7 @@ async def test_enviar_a_no_usa_seq_y_descarta_conexion_muerta():
     class Muerta:
         viva = True
 
-        async def send_json(self, m):
+        async def send_text(self, t):
             if not self.viva:
                 raise RuntimeError("cerrada")
 
@@ -197,3 +199,18 @@ async def test_borrar_saca_del_grupo_aunque_se_reuse_el_id():
     await hub.borrar("a")
     await hub.poner(ElementoFormula(id="a", latex="x"))
     assert hub.snapshot()["elementos"][0]["grupo"] is None
+
+
+async def test_un_caracter_unicode_incompleto_no_tira_la_conexion():
+    # "\ud835" es la primera mitad de letras como 𝑥; por sí sola no se puede enviar en UTF-8.
+    class Red(WSFalso):
+        async def send_text(self, t):
+            t.encode("utf-8")
+            await super().send_text(t)
+
+    hub, abierta, nueva = PizarronHub(), Red(), Red()
+    await hub.conectar(abierta)
+    await hub.poner(ElementoFormula(id="a", clase="formula", titulo=None, latex="x \ud835"))
+    await hub.conectar(nueva)
+    assert hub.conexiones == {abierta, nueva}
+    assert nueva.recibidos[0]["elementos"][0]["latex"] == "x \ud835"

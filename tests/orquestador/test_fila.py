@@ -1,5 +1,6 @@
 import asyncio
 import gc
+import json
 import warnings
 
 
@@ -118,8 +119,8 @@ async def test_sin_fila_difunde_al_instante():
     recibidos = []
 
     class WS:
-        async def send_json(self, d):
-            recibidos.append(d)
+        async def send_text(self, t):
+            recibidos.append(json.loads(t))
 
     await hub.conectar(WS())
     hub_voz = HubDeVoz(hub)

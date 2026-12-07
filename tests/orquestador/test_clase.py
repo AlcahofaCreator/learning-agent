@@ -346,8 +346,8 @@ class WSFalso:
     def __init__(self):
         self.recibidos = []
 
-    async def send_json(self, m):
-        self.recibidos.append(m)
+    async def send_text(self, t):
+        self.recibidos.append(json.loads(t))
 
 
 SORDO = [TextoDelta("Hablo sin parar. ")]
