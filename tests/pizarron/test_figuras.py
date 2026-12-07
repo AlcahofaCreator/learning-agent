@@ -86,3 +86,26 @@ def test_los_polos_siguen_siendo_huecos():
     superficie = figura_superficie("log(x)", (-1, 1), (-1, 1))
     assert superficie["data"][0]["z"][0][0] is None
     json.dumps(superficie, allow_nan=False)
+
+
+# --- Plotly interpreta HTML en los textos: ninguno que venga de fuera puede llevar etiquetas ---
+
+@pytest.mark.parametrize("entrada,salida", [
+    ('<a href="https://x.y">clic</a>', '‹a href="https://x.y"›clic‹/a›'),
+    ("&lt;b&gt;", "‹b›"),
+    ("&#60;b&#x3E;", "‹b›"),
+    ("&amp;lt;b&amp;amp;gt;", "‹b›"),  # cada pasada de Plotly decodifica una capa
+    ("&#&#54;0;b>", "‹b›"),
+    ("A & B, &mu; = 2", "A & B, μ = 2"),
+    ("P(X&lt2) &copia", "P(X&lt2) &copia"),  # sin punto y coma Plotly no lo decodifica
+])
+def test_las_etiquetas_no_llevan_html(entrada, salida):
+    f = figura_2d([{"expr": "x", "etiqueta": entrada}], (0, 1), puntos=[{"x": 0, "y": 0, "etiqueta": entrada}])
+    assert f["data"][0]["name"] == salida
+    assert f["data"][1]["text"] == [salida]
+
+
+def test_el_nombre_tomado_de_la_expresion_tampoco_lleva_html(monkeypatch):
+    # Hoy el filtro de expresiones ya rechaza «<»; la figura no depende de eso.
+    monkeypatch.setattr("tutor.pizarron.figuras.muestrear_2d", lambda *a, **k: {"x": [0.0], "y": [0.0]})
+    assert figura_2d([{"expr": "x<b>"}], (0, 1))["data"][0]["name"] == "x‹b›"

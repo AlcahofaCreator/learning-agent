@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import json
 import math
+import re
 from typing import Literal
 
 import numpy as np
@@ -14,6 +16,7 @@ from .muestreo import muestrear_2d, muestrear_campo, muestrear_superficie, rango
 
 COLORES = ["#1f6feb", "#d1495b", "#2a9d8f", "#e9a03b", "#7b5ea7"]
 _MAX_ETIQUETA = 200
+_ENTIDAD = re.compile(r"&(?:#\d+|#x[\da-f]+|[a-z]+);", re.IGNORECASE)
 
 
 def _layout(**extra) -> dict:
@@ -28,12 +31,23 @@ def _layout(**extra) -> dict:
     return base
 
 
+def _sin_html(texto: str) -> str:
+    """Cambia < y > por ‹ y ›: Plotly interpreta HTML (enlaces, estilos) en todos sus textos.
+
+    Escaparlos no sirve, porque Plotly decodifica las entidades; por lo mismo, aquí se
+    decodifican primero las que ya vengan en el texto, hasta que no quede ninguna.
+    """
+    while (decodificado := _ENTIDAD.sub(lambda m: html.unescape(m.group()), texto)) != texto:
+        texto = decodificado
+    return texto.replace("<", "‹").replace(">", "›")
+
+
 def _etiqueta(valor) -> str:
     """Texto libre que se escribe dentro de la gráfica; vacío si no hay."""
     texto = "" if valor is None else str(valor)
     if len(texto) > _MAX_ETIQUETA:
         raise ErrorCalculo(f"El máximo es {_MAX_ETIQUETA} caracteres por etiqueta y llegaron {len(texto)}.")
-    return texto
+    return _sin_html(texto)
 
 
 def _figura(data: list[dict], layout: dict) -> dict:
@@ -59,7 +73,7 @@ def figura_2d(funciones: list[dict], dominio, sombrear: dict | None = None,
             raise ErrorCalculo('Cada función debe ser {"expr": "...", "etiqueta": "..."}.')
         m = muestrear_2d(fn["expr"], (a, b))
         data.append({"type": "scatter", "mode": "lines", "x": m["x"], "y": m["y"],
-                     "name": _etiqueta(fn.get("etiqueta")) or fn["expr"],
+                     "name": _etiqueta(fn.get("etiqueta")) or _sin_html(fn["expr"]),
                      "line": {"color": COLORES[i % len(COLORES)], "width": 3}})
     if sombrear:
         try:
