@@ -1,5 +1,5 @@
 // Dibuja los mensajes del servidor. `aplicar` está separada del transporte para que
-// la etapa 2 pueda llamarla desde una línea de tiempo sincronizada con la voz.
+// el reproductor pueda llamarla en una línea de tiempo sincronizada con la voz.
 
 import { temaActual } from "./tema.js";
 import { Lienzo } from "./lienzo.js";
